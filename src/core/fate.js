@@ -289,6 +289,7 @@ export function normalizeFate(raw) {
   if (raw.check && typeof raw.check === 'object' && Number.isFinite(Number(raw.check.dc))) {
     const c = raw.check;
     check = { id: clip(c.id, 24) || 'chk', kind: CHECK_KINDS.includes(c.kind) ? c.kind : 'dodge', label: clip(c.label, 80) || (c.kind === 'skill' ? 'попытка' : 'атака'), dc: Math.min(Math.max(Math.trunc(Number(c.dc)), 1), 20), mode: CHECK_MODES.includes(c.mode) ? c.mode : 'normal', at: Math.max(0, Math.trunc(Number(c.at)) || 0), roll: null };
+    if (Number.isInteger(c.mark)) check.mark = c.mark;
     const r = c.roll;
     if (r && typeof r === 'object' && Array.isArray(r.dice) && Number.isFinite(Number(r.roll)) && OUTCOMES.includes(r.outcome)) check.roll = { dice: r.dice.map(n => Math.min(Math.max(Math.trunc(Number(n)) || 1, 1), 20)).slice(0, 2), roll: Math.min(Math.max(Math.trunc(Number(r.roll)), 1), 20), outcome: r.outcome, sev: Math.min(Math.max(Math.trunc(Number(r.sev)) || 0, 0), 3) };
   }

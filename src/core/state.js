@@ -8,6 +8,7 @@ import { normalizeOutfits } from './gear.js';
 import { normalizeMap, emptyMap } from './places.js';
 import { CALENDARS, yearLength } from './calendars.js';
 import { resolveTime } from './clock.js';
+import { scrubProto } from './safe.js';
 import { KIND_IDS, CLIMATE_IDS } from './weather.js';
 import { clampLevel } from './tension.js';
 import { cleanLetter } from './letter.js';
@@ -100,7 +101,8 @@ function foldTimeline(calendar, start, events) {
 }
 
 /** Приводит то, что лежит в метаданных чата, к рабочему виду; всё лишнее и кривое отбрасывается. */
-export function normalizeState(raw, fallbackCalendar = 'harptos') {
+export function normalizeState(source, fallbackCalendar = 'harptos') {
+  const raw = scrubProto(source);
   const base = defaultState(CALENDARS[raw?.calendar] ? raw.calendar : fallbackCalendar);
   if (!raw || typeof raw !== 'object') return base;
   const cal = CALENDARS[base.calendar];

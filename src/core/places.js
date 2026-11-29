@@ -4,6 +4,7 @@
  * Текущее место чата выбирается из дерева; рассказчику уходит карточка текущего места.
  * Чистая логика: Таверны и DOM не знает.
  */
+import { scrubProto } from './safe.js';
 export const LIMITS = Object.freeze({ nodes: 900, name: 80, aliases: 8, description: 2500, traits: 14, notes: 8, text: 160 });
 
 const clip = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -27,10 +28,11 @@ function normNodes(raw, { chat = false } = {}) {
   return out;
 }
 export const emptyLibrary = () => ({ nodes: [] });
-export const normalizeLibrary = raw => ({ nodes: normNodes(raw?.nodes) });
+export const normalizeLibrary = raw => ({ nodes: normNodes(scrubProto(raw)?.nodes) });
 export const emptyMap = () => ({ current: '', nodes: [], over: {}, off: [], loreOff: [], seen: [], pin: [], links: [] });
 /** Слой чата: текущее место, места этого чата, приметы и перемены поверх мест библиотеки. */
-export function normalizeMap(raw) {
+export function normalizeMap(source) {
+  const raw = scrubProto(source);
   const over = {};
   for (const [id, o] of Object.entries(raw?.over && typeof raw.over === 'object' ? raw.over : {}).slice(0, LIMITS.nodes)) {
     const traits = list(o?.traits, LIMITS.traits, LIMITS.text), notes = list(o?.notes, LIMITS.notes, LIMITS.text);

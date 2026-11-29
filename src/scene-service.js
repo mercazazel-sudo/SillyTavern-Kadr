@@ -744,7 +744,12 @@ export function startScene(deps) {
   /** Свайп или правка ответа: изменения, сделанные из-за него, снимаются. */
   const revertAt = (index, kind = '') => revertWhere(e => e.at === index && (!kind || e.kind === kind));
   /** Удалили ответы: снимается всё, что сделано из-за сообщений с номером от length и дальше. */
-  const revertFrom = length => revertWhere(e => e.at >= length);
+  const revertFrom = length => {
+    const done = revertWhere(e => e.at >= length);
+    // номера удалённых сообщений освободились: новые ответы на них разбираются как обычно
+    if ((get().relations?.logFloor ?? -1) >= length) mutate(state => { if (length > 0) state.relations.logFloor = length - 1; else delete state.relations.logFloor; });
+    return done;
+  };
 
 
   // ---------- набор анкет чата ----------
@@ -882,7 +887,7 @@ export function startScene(deps) {
 
 
   /** Применяет изменение тела от Архивариуса (след, рана, снятие следа) с записью в журнал для отмены. */
-  const applyBodyChange = ({ op, personId, text, days = 2, zone = 'chest', sev = 1, condId = '', label = '', at, on = true }) => {
+  const applyBodyChange = ({ op, personId, text, days = 2, zone = 'chest', sev = 1, condId = '', label = '', at, on = true, source = '' }) => {
     if (!get().hasChat) return '';
     if (op === 'wear') return applyWearChange({ ownerId: personId, name: text, on, label, at });
     let made = '';
@@ -890,7 +895,7 @@ export function startScene(deps) {
     mutate(state => {
       if (!state.cast.some(p => p.id === personId)) return;
       const body = (state.bodies[personId] ??= emptyBody());
-      const entry = { id: logId(), at: Math.max(0, Math.trunc(Number(at)) || 0), kind: 'body', label: clipText(label, 300), personId, add: { conds: [], wounds: [] }, removed: [], prevTier: body.tier };
+      const entry = { id: logId(), at: Math.max(0, Math.trunc(Number(at)) || 0), kind: 'body', label: clipText(label, 300), personId, add: { conds: [], wounds: [] }, removed: [], prevTier: body.tier, ...(source ? { source } : {}) };
       if (op === 'mark') {
         const t = clipText(text, 120);
         if (!t) return;
@@ -1458,7 +1463,7 @@ export function startScene(deps) {
       f.event = { kind: 'roll', label: `Куб: ${label}`, text: checkDirective(check, result), sent: false, ...(persona ? { target: { id: persona.id, name: persona.name, persona: true } } : {}), ...(result.sev && persona ? { harm: { t: `рана: ${check.label}`, sev: result.sev, zone, done: false } } : {}) };
     });
     if (result.sev && persona && settings.fate?.autoWound !== false) {
-      const made = applyBodyChange({ op: 'wound', personId: persona.id, text: `рана: ${check.label}`, zone, sev: result.sev, label: `${persona.name}: ${OUTCOME_RU[result.outcome]} (${check.label})`, at: check.at });
+      const made = applyBodyChange({ op: 'wound', personId: persona.id, text: `рана: ${check.label}`, zone, sev: result.sev, label: `${persona.name}: ${OUTCOME_RU[result.outcome]} (${check.label})`, at: check.at, source: 'dice' });
       if (made) withFate(f => { if (f.event?.harm) f.event.harm.done = true; });
     }
     return result;
@@ -1567,7 +1572,8 @@ export function startScene(deps) {
   }
 
   /** Новый ответ рассказчика, свайп или правка: авто-шаг времени, смена погоды и напряжения по тексту. */
-  const onReply = index => {
+  const textMark = s => { let h = 5381; const t = String(s ?? ''); for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return h; };
+  const onReply = (index, edited = false) => {
     try {
       if (!settings.enabled || !hasChat()) return;
       const message = ctx().chat?.[index];
@@ -1582,9 +1588,18 @@ export function startScene(deps) {
       if (settings.tension && settings.tensionFromText) changed = applyTextTension(state, index, storyText(message.mes)) || changed;
       // строка проверки кубом в конце ответа: ставится ожидающая проверка; новый ответ без строки снимает старую
       const chk = parseCheck(storyText(message.mes));
-      if (chk && settings.fate?.diceCheck !== false && !intimateNow(state)) { state.fate.check = { id: newId('q'), ...chk, at: index, roll: null }; changed = true; }
-      else if (state.fate.check && (state.fate.check.at !== index || intimateNow(state))) { state.fate.check = null; changed = true; }
-      else if (state.fate.check && state.fate.check.at === index && !chk) { state.fate.check = null; changed = true; }
+      const prev = state.fate.check, mark = textMark(message.mes);
+      // та же проверка того же ответа: текст не менялся (сторонние расширения шлют «свайп» и «правку» сами) или это правка слов
+      const same = Boolean(chk && prev && prev.at === index && ['label', 'dc', 'mode', 'kind'].every(k => prev[k] === chk[k]) && (edited || prev.mark === mark));
+      // правка давнего ответа проверку не трогает: иначе по нему можно бросить куб ещё раз
+      const old = edited && ctx().chat.slice(index + 1).some(m => !m.is_user && !m.is_system);
+      let dropRoll = false;
+      if (!same && !old) {
+        dropRoll = Boolean(prev?.roll && prev.at === index);
+        if (chk && settings.fate?.diceCheck !== false && !intimateNow(state)) { state.fate.check = { id: newId('q'), ...chk, at: index, roll: null, mark }; changed = true; }
+        else if (prev) { state.fate.check = null; changed = true; }
+        if (dropRoll && state.fate.event?.kind === 'roll' && !state.fate.event.sent) { state.fate.event = null; changed = true; }
+      }
       // режим включается сам: Бой по напряжению, Лагерь, Остановка, Путь по месту и словам рассказа; ручной режим не трогается
       if (settings.fate?.autoMode !== false) {
         const level = settings.tension ? resolveTension(state, index + 1, { decayEvery: settings.tensionDecay }).level : 0;
@@ -1593,13 +1608,14 @@ export function startScene(deps) {
       }
       if (!changed) return;
       persist(state);
+      if (dropRoll) revertWhere(e => e.at === index && e.source === 'dice');    // прежнего броска больше нет, его раны тоже
       refreshPrompt();
       notify();
     } catch (error) { report('ответ рассказчика (шаг времени, погода)', error); }
   };
   on('MESSAGE_RECEIVED', onReply);
   on('MESSAGE_SWIPED', onReply);
-  on('MESSAGE_EDITED', onReply);
+  on('MESSAGE_EDITED', index => onReply(index, true));
   // секретное письмо исчезает, когда пришёл ответ, который оно направляло (в том числе пересозданный ответ).
   // Переключение между готовыми свайпами (MESSAGE_SWIPED) письмо не трогает: нового ответа там нет.
   on('MESSAGE_RECEIVED', index => {

@@ -23,7 +23,7 @@ export const MAIN_SCALES = Object.freeze(['approval', 'hostility', 'friendship',
 export const UI_SCALES = Object.freeze(['approval', 'hostility', 'friendship', 'love', 'trust', 'respect', 'attraction', 'fear', 'jealousy', 'dependency']);
 /** Тёмные шкалы: рост значения это плохо; в окне подсвечиваются иначе. */
 export const DARK_SCALES = new Set(['fear', 'resentment', 'hostility', 'jealousy', 'guilt', 'anxiety']);
-export const LIMITS = Object.freeze({ people: 150, lines: 400, records: 30, factors: 20, shared: 60, triangles: 30, headcanons: 120, log: 150 });
+export const LIMITS = Object.freeze({ people: 150, lines: 400, records: 30, factors: 20, shared: 60, triangles: 30, headcanons: 120, log: 600 });
 
 /** Короткие подсказки по уровню шкалы: модель действует по смыслу, а не читает голые числа. */
 const HINTS = {
@@ -171,6 +171,7 @@ export function normalizeRelations(raw) {
       const removed = (Array.isArray(e.removed) ? e.removed : []).map(c => ({ id: id24(c?.id), t: clip(c?.t, 120), until: c?.until && typeof c.until === 'object' ? { year: Math.trunc(Number(c.until.year)) || 0, doy: Math.trunc(Number(c.until.doy)) || 1 } : null })).filter(c => c.id && c.t).slice(0, 8);
       if (!add.conds.length && !add.wounds.length && !removed.length && !e.moodSet && !e.arousalSet) continue;
       Object.assign(item, { personId: id24(e.personId), add, removed });
+      if (e.source === 'dice') item.source = 'dice';   // рана от броска куба: Архивариус её своими правками не заменяет
       if (e.moodSet) { item.moodSet = true; item.prevMood = e.prevMood && typeof e.prevMood === 'object' ? { id: clip(e.prevMood.id, 12), lvl: Math.min(Math.max(Math.trunc(Number(e.prevMood.lvl)) || 2, 1), 3) } : null; }
       if (e.arousalSet) { item.arousalSet = true; item.prevArousal = Math.min(Math.max(Math.trunc(Number(e.prevArousal)) || 0, 0), 4); }
       if (Number.isFinite(Number(e.prevTier))) item.prevTier = Math.min(Math.max(Math.trunc(Number(e.prevTier)), 0), 4);
@@ -194,7 +195,11 @@ export function normalizeRelations(raw) {
   // слова с заглавной буквы, которые Архивариус уже проверял и не признал героями: сколько раз (после двух раз не беспокоим)
   const seen = {};
   for (const [w, n] of Object.entries(raw.seen && typeof raw.seen === 'object' ? raw.seen : {}).slice(-300)) { const k = clip(w, 40); if (k) seen[k] = Math.min(Math.max(Math.trunc(Number(n)) || 1, 1), 9); }
-  return { people, lines, shared, triangles, headcanons, log: log.slice(-LIMITS.log), seen };
+  // logFloor: до какого ответа записи уже выпали из журнала. Такой ответ повторно не разбирается: изменения задвоились бы.
+  const cut = log.length - LIMITS.log;
+  let floor = Number.isInteger(raw.logFloor) && raw.logFloor >= 0 ? raw.logFloor : -1;
+  if (cut > 0) floor = log.slice(0, cut).reduce((most, e) => Math.max(most, e.at), floor);
+  return { people, lines, shared, triangles, headcanons, log: log.slice(-LIMITS.log), seen, ...(floor >= 0 ? { logFloor: floor } : {}) };
 }
 
 /** Имя человека: сперва состав кадра, потом реестр отношений. */

@@ -5,6 +5,7 @@
  * по ключам, никогда); записи лорбука этих персонажей вместо них из запроса убираются.
  * Чистая логика: Таверны и DOM не знает. Токены считает служба (настоящий счётчик), здесь только оценка.
  */
+import { scrubProto } from './safe.js';
 import { sameNameAcrossScripts } from './names.js';
 import { normalizeWiki } from './wiki.js';
 import { normalizeRu } from './translate.js';
@@ -234,7 +235,8 @@ export function mergeCardsInto(lib, keepId, dropId) {
 }
 
 /** Библиотека карточек (общая для всех чатов). */
-export function normalizeLibrary(raw) {
+export function normalizeLibrary(source) {
+  const raw = scrubProto(source);
   const cards = [], ids = new Set();
   for (const c of Array.isArray(raw?.cards) ? raw.cards : []) {
     const id = clip(c?.id, 40), name = clip(c?.name, LIMITS.name);

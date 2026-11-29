@@ -16,7 +16,7 @@ const TASK_RU = { journal: 'журнал', relations: 'отношения', scen
 // какие записи журнала изменений оставляет каждая задача (надетое и снятое пишет задача «приметы», хотя запись о вещи)
 const TASK_OWNS = {
   scene: e => e.kind === 'cast', relations: e => e.kind === 'rel' || e.kind === 'moment', journal: e => e.kind === 'quest',
-  items: e => e.kind === 'item' && e.op !== 'wear', body: e => e.kind === 'body' || (e.kind === 'item' && e.op === 'wear'),
+  items: e => e.kind === 'item' && e.op !== 'wear', body: e => (e.kind === 'body' && e.source !== 'dice') || (e.kind === 'item' && e.op === 'wear'),   // раны от куба ведёт сам куб
   place: e => e.kind === 'place', know: e => e.kind === 'know',
 };
 /** Записи журнала от ответа index, сделанные перечисленными задачами. */
@@ -177,6 +177,11 @@ export function startChronicle(deps) {
       queued = { index, force };
       trace(index, { state: 'в очереди', why: 'служба занята прошлым запросом' });
       if (!busyHere()) { note = 'В очереди: заканчивается разбор в другом чате.'; notify(); }
+      return false;
+    }
+    if (index <= (scene()?.get().relations?.logFloor ?? -1)) {
+      note = `Ответ ${index + 1}: слишком давний, прежние изменения уже не отменить, а повторный разбор задвоил бы их.`;
+      notify();
       return false;
     }
     busy = true; busyKey = currentKey();
@@ -384,7 +389,7 @@ export function startChronicle(deps) {
     const now = textHash(String(ctx().chat?.[index]?.mes ?? ''));
     if (row && row.h !== undefined && row.h === now) { trace(index, { signal: `${kind}: текст не менялся, откат не нужен` }); return; }
     trace(index, { rollback: `${kind}: текст ответа изменился` });
-    rollback(() => scene().revertAt(index));
+    rollback(() => scene().revertWhere(e => e.at === index && e.source !== 'dice'));
   };
   on('MESSAGE_SWIPED', index => guardedRollback('свайп', index));
   on('MESSAGE_EDITED', index => guardedRollback('правка', index));
