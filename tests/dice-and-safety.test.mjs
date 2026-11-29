@@ -59,13 +59,12 @@ test('B3: правка без изменения проверки не даёт 
   s.stop();
 });
 
-test('B3: свайп на новый ответ снимает рану прежнего броска и даёт новый', () => {
+test('B3: свайп на новый ответ не даёт бросить заново: кубики те же, рана одна', () => {
   const s = setup();
   s.roll();
   s.chat[1].mes = `A different blade. ${LINE}`;
   s.emit('MESSAGE_SWIPED', 1);
-  assert.equal(s.wounds(), 0);
-  assert.ok(s.roll());
+  assert.equal(s.roll(), null);
   assert.equal(s.wounds(), 1);
   s.stop();
 });

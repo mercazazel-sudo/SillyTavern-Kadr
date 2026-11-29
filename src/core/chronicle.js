@@ -137,7 +137,8 @@ Rules for "present": list EVERY known character who is physically in the scene r
 /** Сравнивает ответ модели с текущим составом: кто пришёл и кто ушёл. Персона не уходит, мёртвые не приходят. */
 export function parseScene(data, roster, reply = '') {
   const list = Array.isArray(data?.present) ? data.present : [];
-  const find = name => { const n = norm(name); return roster.find(p => norm(p.name) === n) ?? (n.length >= 3 ? roster.find(p => norm(p.name).startsWith(n) || (p.aliases ?? []).some(a => norm(a) === n)) : null) ?? findAcrossScripts(roster, name) ?? null; };
+  const exact = name => { const n = norm(name); return roster.find(p => norm(p.name) === n) ?? (n.length >= 3 ? roster.find(p => norm(p.name).startsWith(n) || (p.aliases ?? []).some(a => norm(a) === n)) : null) ?? findAcrossScripts(roster, name) ?? null; };
+  const find = name => exact(name) ?? onlyMatch(roster, name);
   const set = new Set(list.map(find).filter(Boolean).map(p => p.id));
   const out = [];
   // новые герои: имя должно стоять в тексте ответа, быть не слишком длинным и не совпадать с известным человеком
@@ -185,7 +186,7 @@ export function parseItems(data, { people, items }) {
     const n = norm(name);
     if (!n) return undefined;
     if (['party', 'отряд', 'общее', 'общий'].includes(n)) return { id: '', name: 'отряд' };
-    return people.find(p => [p.name, ...(p.aliases ?? [])].some(a => norm(a) === n)) ?? people.find(p => n.length >= 3 && norm(p.name).startsWith(n)) ?? findAcrossScripts(people, name);
+    return people.find(p => [p.name, ...(p.aliases ?? [])].some(a => norm(a) === n)) ?? people.find(p => n.length >= 3 && norm(p.name).startsWith(n)) ?? findAcrossScripts(people, name) ?? onlyMatch(people, name);
   };
   const out = [];
   let work = items;
@@ -334,7 +335,10 @@ export function parseTraces(data, { people, bodies, items = [], onDrop = null })
 const PLACE_WORDS = /(?:пришли|пришёл|пришел|пришла|прибыл|добрал|оказал|вошл|вошё|вошел|вошла|зашл|зашё|зашел|вышл|вышё|вышел|подошл|подошё|подошел|направил|отправил|спустил|поднял|вернул|переправ|пересекл|пещер|деревн|город|таверн|лагер|лес|поляна|поляну|зал|комнат|коридор|тропа|тропу|дорог|мост|храм|башн|подвал|порт|рынок|площад|обвал|обруш|разруш|сгорел|сожгл|рухнул|взорвал|затопл|пробоин)/iu;
 export const wantsPlace = text => Boolean(text) && PLACE_WORDS.test(text);
 export function buildPlaceRequest({ nodes, current, reply, userText }) {
-  const places = nodes.filter(n => n.kind !== 'folder').slice(0, 120).map(n => `${pathOf(nodes, n.id)}${n.id === current ? '  <- the party is here now' : ''}`).join('\n') || '(no places recorded yet)';
+  // мест бывает больше, чем влезает в запрос: сначала то, где герои, что вокруг и что внутри
+  const here = nodes.find(n => n.id === current);
+  const near = n => (n.id === current || isInside(nodes, current, n.id) || isInside(nodes, n.id, current) || (here?.parentId && isInside(nodes, n.id, here.parentId)) ? 0 : 1);
+  const places = nodes.filter(n => n.kind !== 'folder').sort((a, b) => near(a) - near(b)).slice(0, 120).map(n => `${pathOf(nodes, n.id)}${n.id === current ? '  <- the party is here now' : ''}`).join('\n') || '(no places recorded yet)';
   const user = `Known places (a path shows the place inside larger ones):
 ${places}
 
@@ -344,21 +348,60 @@ ${clipTail(userText, USER_CAP) || '(none)'}
 Narrator's reply:
 ${clipReply(reply)}
 
-Return JSON: {"current":{"name":"<place name>","parent":"<known place or empty>"}|null,"traits":[{"place":"<place name>","text":"<short>"}],"notes":[{"place":"<place name>","text":"<short>"}]}
-Rules: "current" is where the party stands at the END of the reply. If it is a known place, use its name exactly; if it is a new place, give a short name (up to six words, no verbs) and the known place it lies inside as "parent" (empty if none fits). Put null when the party stays where it was. "traits" are lasting physical features of a place that the reply newly SHOWS (at most 3). "notes" are lasting changes or events that altered a place (a bridge collapsed, a door burned, a body left): at most 2. Never record weather, passing noises or people as traits. Short Russian phrases. Empty lists are right when nothing new is shown.`;
+Return JSON: {"current":{"name":"<place name>","parent":"<known place or empty>","left":true|false}|null,"traits":[{"place":"<place name>","text":"<short>"}],"notes":[{"place":"<place name>","text":"<short>"}]}
+Rules: "current" is where the party stands at the END of the reply. Follow them across the map: a shop, a room, a street they have moved to is the new place. Prefer a known place inside the current one over inventing a new name for the same room (a bedroom is its known private chambers). "left" is true only when the reply clearly shows the party leaving the place marked as here (going out, setting off, arriving elsewhere); a mere mention of the surrounding city or region is not leaving, then keep the current place. If it is a known place, use its name exactly; if it is a new place, give a short name (up to six words, no verbs) and the known place it lies inside as "parent" (empty if none fits). Put null when the party stays where it was. "traits" are lasting physical features of a place that the reply newly SHOWS (at most 3). "notes" are lasting changes or events that altered a place (a bridge collapsed, a door burned, a body left): at most 2. Never record weather, passing noises or people as traits. Short Russian phrases. Empty lists are right when nothing new is shown.`;
   return [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }];
 }
 /** Проверка: известные места по названию, новое место с родителем из известных, повторы существующего не нужны. */
+/** Лежит ли место id где-то внутри места outer (через любые группы и вложенные места). */
+function isInside(nodes, id, outer) {
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  for (let node = byId.get(id), step = 0; node?.parentId && step < 20; node = byId.get(node.parentId), step++) if (node.parentId === outer) return true;
+  return false;
+}
+// названия того, что бывает только внутри здания
+const ROOM = /(?:спальн|комнат|кабинет|покои|покоях|коридор|подвал|кухн|гостин|столов|ванн|купальн|чердак|холл|балкон|(?<![p{L}])зал[аеуы]?(?![p{L}])|bedroom|(?<![a-z])room|hallway|study|corridor|cellar|kitchen|balcony|attic)/iu;
+/** Здание, внутри которого сейчас герои: если стоят в комнате, поднимаемся над комнатами. */
+function buildingOf(nodes, current) {
+  let here = nodes.find(n => n.id === current);
+  while (here?.parentId && ROOM.test(here.name)) here = nodes.find(n => n.id === here.parentId) ?? here;
+  return here;
+}
+// одна и та же комната под разными словами
+const SAME_ROOMS = [/спальн|покои|покоях|опочивальн|bedroom|chambers/i, /кабинет|study/i, /кухн|kitchen/i, /подвал|cellar/i, /библиотек|library/i, /столов|dining/i, /гостин|drawing room|parlou?r/i, /ванн|купальн|bath/i];
+/** Уже известная в этом здании комната того же назначения. Только если подходит ровно одна. */
+function sameRoom(nodes, current, name) {
+  const group = SAME_ROOMS.find(re => re.test(name)), home = buildingOf(nodes, current);
+  if (!group || !home) return null;
+  const hits = nodes.filter(n => n.kind !== 'folder' && isInside(nodes, n.id, home.id) && [n.name, ...(n.aliases ?? [])].some(x => group.test(x)));
+  return hits.length === 1 ? hits[0] : null;
+}
+/**
+ * Куда положить новое место. Модель часто называет родителем весь город, хотя герои всего лишь перешли в соседнюю комнату.
+ * Комната с объемлющим или пустым родителем ложится туда, где стоят (из комнаты в комнату получаются соседние, а не вложенные).
+ * Остальное принимается как названо; без родителя и без выхода тоже остаётся внутри нынешнего места.
+ */
+function parentOfNew(nodes, current, name, named, left) {
+  const given = named?.id ?? '';
+  const room = ROOM.test(name);
+  if (!current || given === current) return given;
+  // комната: если названный родитель объемлет нынешнее место (или не назван), она на самом деле здесь. Прочее: только без родителя и без выхода
+  if (room ? given && !isInside(nodes, current, given) : given || left) return given;
+  const here = room ? buildingOf(nodes, current) : nodes.find(n => n.id === current);
+  return here?.id ?? given;
+}
 export function parsePlace(data, { nodes, current, over = {} }) {
   const out = { current: null, traits: [], notes: [] };
   const cur = data?.current && typeof data.current === 'object' ? data.current : null;
   if (cur) {
     const name = clean(cur.name, 60);
     const known = findNode(nodes, name);
-    if (known) { if (known.id !== current) out.current = { id: known.id, name: known.name }; }
+    // названо то, внутри чего герои уже находятся (город, а они в его дворце): укрупняем, только если из места явно вышли
+    if (known) { if (known.id !== current && (cur.left === true || !isInside(nodes, current, known.id))) out.current = { id: known.id, name: known.name }; }
     else if (name.length >= 3 && !/[.!?:;]/.test(name) && name.split(' ').length <= 7) {
-      const parent = findNode(nodes, clean(cur.parent, 60));
-      out.current = { id: '', name, parentId: parent?.id ?? '' };
+      const twin = sameRoom(nodes, current, name);
+      if (twin) { if (twin.id !== current) out.current = { id: twin.id, name: twin.name }; }
+      else out.current = { id: '', name, parentId: parentOfNew(nodes, current, name, findNode(nodes, clean(cur.parent, 60)), cur.left === true) };
     }
   }
   const have = (list, text) => list.some(x => norm(x) === norm(text) || stems(x).filter(w => stems(text).includes(w)).length >= 2);
@@ -563,7 +606,7 @@ export function parseJournal(data, quests) {
 export function parseRelations(data, { cast, lines, shared = [] }) {
   const present = cast.filter(p => p.present);
   const byName = new Map(present.flatMap(p => [p.name, ...(p.aliases ?? [])].map(n => [norm(n), p])));
-  const find = name => byName.get(norm(name)) ?? present.find(p => norm(p.name).startsWith(norm(name)) && norm(name).length >= 3) ?? findAcrossScripts(present, name);
+  const find = name => byName.get(norm(name)) ?? present.find(p => norm(p.name).startsWith(norm(name)) && norm(name).length >= 3) ?? findAcrossScripts(present, name) ?? onlyMatch(present, name);
   const out = [];
   const seen = new Set();
   for (const c of Array.isArray(data?.changes) ? data.changes.slice(0, 5) : []) {

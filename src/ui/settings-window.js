@@ -86,7 +86,7 @@ export function startSettingsWindow(deps) {
            <label class="sj-row">Модель<input data-aux="model" value="${esc(aux.model)}" placeholder="название модели" list="sj-models"></label><datalist id="sj-models">${modelNames.map(n => `<option value="${esc(n)}">`).join('')}</datalist>
            <button class="sj-btn" data-act="models" style="margin-bottom:8px">Загрузить список моделей</button>` : '';
     return `<div class="sj-lbl">Архивариус</div>
-      <div class="sj-sub" style="margin-bottom:6px">Малые запросы на вспомогательной модели после ответа рассказчика. Сам ничего не записывает: предлагает, ты нажимаешь «Записать».</div>
+      <div class="sj-sub" style="margin-bottom:6px">Малые запросы на вспомогательной модели после ответа рассказчика. Что записывать сразу (с отменой), а что только предлагать, решают галочки ниже.</div>
       <label class="sj-row">Вспомогательная модель<select data-aux="mode">${mode}</select></label>${fields}
       ${aux.mode !== 'off' ? `<label class="sj-row">Рассуждение вспомогательной модели<select data-aux="effort" aria-label="Рассуждение">${[['', 'не указывать (как у модели по умолчанию)'], ['minimal', 'минимальное'], ['low', 'низкое'], ['medium', 'среднее'], ['high', 'высокое']].map(([v, ru]) => `<option value="${v}"${(aux.effort ?? '') === v ? ' selected' : ''}>${ru}</option>`).join('')}</select></label>
       <div class="sj-sub" style="margin:-4px 0 8px">Архивариусу нужен короткий JSON, длинные рассуждения только удорожают разбор. Низкое или минимальное обычно сокращает вывод в разы. Работает, если провайдер понимает reasoning_effort.</div>

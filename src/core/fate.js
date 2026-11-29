@@ -294,6 +294,8 @@ export function normalizeFate(raw) {
     if (r && typeof r === 'object' && Array.isArray(r.dice) && Number.isFinite(Number(r.roll)) && OUTCOMES.includes(r.outcome)) check.roll = { dice: r.dice.map(n => Math.min(Math.max(Math.trunc(Number(n)) || 1, 1), 20)).slice(0, 2), roll: Math.min(Math.max(Math.trunc(Number(r.roll)), 1), 20), outcome: r.outcome, sev: Math.min(Math.max(Math.trunc(Number(r.sev)) || 0, 0), 3) };
   }
   return {
+    // thrown: что выпало на этот ход игрока; свайп и перегенерация не дают бросить заново
+    ...(raw.thrown && typeof raw.thrown.key === 'string' && Array.isArray(raw.thrown.dice) ? { thrown: { key: raw.thrown.key.slice(0, 80), dice: raw.thrown.dice.map(n => Math.min(Math.max(Math.trunc(Number(n)) || 1, 1), 20)).slice(0, 2) } } : {}),
     set: SET_IDS.includes(raw.set) ? raw.set : 'adventure', mode: MODE_IDS.includes(raw.mode) ? raw.mode : '', check, auto: raw.auto === true && MODE_IDS.includes(raw.mode), back: raw.back && LOW_MODES.includes(raw.back.mode) ? { mode: raw.back.mode, auto: raw.back.auto === true } : null, heat: normalizeHeat(raw.heat, raw.stage), event,
   };
 }

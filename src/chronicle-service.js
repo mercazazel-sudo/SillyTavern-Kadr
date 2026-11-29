@@ -114,11 +114,11 @@ export function startChronicle(deps) {
       messages = buildTracesRequest({ people, bodies, reply, userText, dateLabel, items: info.inventory });
       parse = d => parseTraces(d, { people, bodies, items: info.inventory, onDrop: (item, why) => { console.warn('[Кадр]', `разбор тела, отброшено (${why}): ${JSON.stringify(item)}`); } });
     } else if (task === 'items') {
-      const people = info.people.map(p => ({ id: p.id, name: p.name, persona: p.persona, present: p.present, aliases: p.aliases ?? [] }));
+      const people = info.people.map(p => ({ id: p.id, name: p.name, persona: p.persona, present: p.present, aliases: p.aliases ?? [], race: raceOf(p) }));
       messages = buildItemsRequest({ people, items: info.inventory, reply, userText });
       parse = d => parseItems(d, { people, items: info.inventory });
     } else if (task === 'scene') {
-      const roster = sceneRoster(info.cast, info.relations, info.knowledge);
+      const roster = sceneRoster(info.cast, info.relations, info.knowledge).map(p => ({ ...p, race: raceOf(p) }));
       const candidates = newNameCandidates(reply, roster, info.relations.seen);
       messages = buildSceneRequest({ roster, reply, userText, candidates });
       parse = d => { const got = parseScene(d, roster, reply); got.candidates = candidates; return got; };
@@ -126,7 +126,7 @@ export function startChronicle(deps) {
       const present = info.cast.filter(p => p.present);
       const lines = relationLines(info.relations, info.cast, { maxChars: 1800, memoryLimit: 0, tensionLimit: 0, sharedLimit: 0, factors: false });
       messages = buildRelationsRequest({ present, lines, reply, userText, dateLabel });
-      parse = d => parseRelations(d, { cast: info.people.filter(p => info.cast.some(c => c.id === p.id)), lines: info.relations.lines, shared: info.relations.shared });
+      parse = d => parseRelations(d, { cast: info.people.filter(p => info.cast.some(c => c.id === p.id)).map(p => ({ ...p, race: raceOf(p) })), lines: info.relations.lines, shared: info.relations.shared });
     }
     return { task, name: task, messages, parse };
   }
@@ -209,6 +209,12 @@ export function startChronicle(deps) {
     }
   }
 
+  /** Задачи, чьи изменения Архивариус записывает сам: при повторном разборе их прежние записи заменяются новыми. */
+  const autoTasks = cfg => {
+    const on = { scene: cfg.autoApplyScene, relations: cfg.autoApplyRelations, journal: cfg.autoApplyJournal, items: cfg.autoApplyItems, body: cfg.autoApplyBody, place: cfg.autoApplyPlace, know: cfg.autoApplyKnow };
+    return Object.keys(TASK_OWNS).filter(t => cfg[t] && on[t] !== false);
+  };
+
   async function analyze(index, force) {
     const s = scene();
     const pm = s?.get().personaMismatch;
@@ -219,8 +225,7 @@ export function startChronicle(deps) {
     const auto = { rel: cfg.autoApplyRelations !== false, scene: cfg.autoApplyScene !== false, items: cfg.autoApplyItems !== false, body: cfg.autoApplyBody !== false, journal: cfg.autoApplyJournal !== false, place: cfg.autoApplyPlace !== false, know: cfg.autoApplyKnow !== false };
     // повторный разбор того же ответа (кнопка, перегенерация): модель получает состояние без прежних автоматических правок
     // от него, но снимаются они только вместе с записью новых. Запрос упал или результат отброшен, значит прежнее остаётся.
-    const autoOf = { scene: auto.scene, relations: auto.rel, journal: auto.journal, items: auto.items, body: auto.body, place: auto.place, know: auto.know };
-    const replaced = Object.keys(TASK_OWNS).filter(t => cfg[t] && autoOf[t]);
+    const replaced = autoTasks(cfg);
     const done = new Set();                   // задачи, чьи прежние правки уже заменены
     const before = () => s.preview(ownedBy(replaced.filter(t => !done.has(t)), index));
     let info = before();
@@ -256,7 +261,7 @@ export function startChronicle(deps) {
         return false;
       }
       const answered = group.filter(t => results[t]);
-      const swap = answered.filter(t => autoOf[t]);
+      const swap = answered.filter(t => replaced.includes(t));
       s.revertWhere(ownedBy(swap, index));
       for (const t of swap) done.add(t);
       const fresh = [];
@@ -400,7 +405,25 @@ export function startChronicle(deps) {
     rollback(() => scene().revertWhere(e => e.at === index && e.source !== 'dice'));
   };
   on('MESSAGE_SWIPED', index => guardedRollback('свайп', index));
-  on('MESSAGE_EDITED', index => guardedRollback('правка', index));
+  /**
+   * Правка текста: записи ответа не стираются, он разбирается заново, и новые заменяют прежние только после удачного разбора.
+   * Без автозапуска остаётся прежнее: записи ответа снимаются, разобрать можно кнопкой.
+   */
+  const onEdited = rawIndex => {
+    try {
+      const index = Number(rawIndex), message = ctx().chat?.[index], cfg = settings.chronicle ?? {};
+      if (!ready() || !cfg.auto || !message || message.is_user || message.is_system || !scene()?.get().hasChat) return guardedRollback('правка', rawIndex);
+      const row = (ctx().chatMetadata?.sceneJournalRuns ?? []).find(r => r.index === index);
+      if (row?.h === textHash(String(message.mes ?? ''))) { trace(index, { signal: 'правка: текст не менялся' }); return; }
+      if (row?.h === undefined && !scene().get().relations.log.some(e => e.at === index)) return;      // ответ не разбирали: нечего заменять
+      // то, что записывалось по кнопке, снимается сразу: новый разбор предложит это снова
+      const auto = ownedBy(autoTasks(cfg), index);
+      rollback(() => scene().revertWhere(e => e.at === index && e.source !== 'dice' && !auto(e)));
+      trace(index, { rollback: 'правка: разбираю ответ заново' });
+      run(index, { force: true }).catch(e => report('разбор после правки', e));
+    } catch (error) { report('правка ответа', error); }
+  };
+  on('MESSAGE_EDITED', onEdited);
   on('MESSAGE_DELETED', length => { const from = Number(length) || (ctx().chat?.length ?? 0); rollback(() => scene().revertFrom(from)); });
   on('CHAT_CHANGED', () => {
     if (currentKey() === chatKey) return;

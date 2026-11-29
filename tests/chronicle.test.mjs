@@ -213,7 +213,7 @@ test('место: фильтр, запрос, проверка ответа (и�
   out = parsePlace({ current: { name: 'лагерная стоянка' }, traits: [{ place: 'Лагерь', text: 'туман у воды' }] }, ctx);
   assert.equal(out[0].current, null);                                           // уже здесь: место не меняется
   assert.equal(out[0].traits[0].placeId, 'p2');
-  out = parsePlace({ current: { name: 'Побережье Мечей' } }, ctx)[0];
+  out = parsePlace({ current: { name: 'Побережье Мечей', left: true } }, ctx)[0];   // вышли из лагеря на побережье
   assert.deepEqual(out.current, { id: 'p1', name: 'Побережье Мечей' });
   assert.deepEqual(parsePlace({ current: { name: 'Он пошёл. Куда-то там далеко' } }, ctx), []);   // не название
   assert.deepEqual(parsePlace({}, ctx), []);

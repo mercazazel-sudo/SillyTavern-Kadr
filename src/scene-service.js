@@ -1452,6 +1452,22 @@ export function startScene(deps) {
   const intimateNow = state => state.fate.mode === 'intimacy' || Boolean(state.fate.heat);
   const clearCheck = () => withFate(f => { f.check = null; });
   /** Бросок: результат запоминается, рассказчику уходит одноразовая подсказка, а при попадании персоне сам записывается ранение (с отменой). */
+  /** Ход игрока, на который отвечает сообщение index: свайпы и перегенерации одного ответа имеют общий ход. */
+  const turnKey = index => {
+    const chat = ctx().chat ?? [];
+    for (let i = Math.min(index, chat.length) - 1; i >= 0; i--) if (chat[i]?.is_user) return markOf(chat[i]);
+    return `#${index}`;
+  };
+  /** На этот ход уже бросали: новая проверка получает те же кубики (с преимуществом или помехой берётся, сколько нужно). */
+  const repeatThrow = index => {
+    try {
+      const info = get();
+      const check = info.fate?.check, thrown = info.fate?.thrown;
+      if (!check || check.roll || check.at !== index || !thrown || thrown.key !== turnKey(index)) return;
+      const need = check.mode === 'normal' ? 1 : 2;
+      rollCheck({ dice: Array.from({ length: need }, (_, i) => thrown.dice[i] ?? thrown.dice[0]) });
+    } catch (error) { report('повтор прежнего броска', error); }
+  };
   const rollCheck = ({ dice = null } = {}) => {
     const info = get();
     const check = info.fate.check;
@@ -1462,6 +1478,7 @@ export function startScene(deps) {
     const label = `${check.label}, сложность ${check.dc}, ${CHECK_MODE_RU[check.mode]}: выпало ${result.roll} (${OUTCOME_RU[result.outcome]})`;
     withFate(f => {
       f.check = { ...f.check, roll: result };
+      f.thrown = { key: turnKey(check.at), dice: result.dice };
       f.event = { kind: 'roll', label: `Куб: ${label}`, text: checkDirective(check, result), sent: false, ...(persona ? { target: { id: persona.id, name: persona.name, persona: true } } : {}), ...(result.sev && persona ? { harm: { t: `рана: ${check.label}`, sev: result.sev, zone, done: false } } : {}) };
     });
     if (result.sev && persona && settings.fate?.autoWound !== false) {
@@ -1679,6 +1696,8 @@ export function startScene(deps) {
       notify();
     } catch (error) { report('снятие секретного письма', error); }
   });
+  // после отметки «подсказка ушла»: восстановленный результат ещё должен дойти до рассказчика
+  for (const name of ['MESSAGE_RECEIVED', 'MESSAGE_SWIPED', 'MESSAGE_EDITED']) on(name, index => repeatThrow(Number(index)));
   on('MESSAGE_DELETED', () => {
     try {
       if (!hasChat()) return;
