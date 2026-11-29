@@ -211,7 +211,7 @@ test('место: фильтр, запрос, проверка ответа (и�
   assert.deepEqual(out.traits.map(t => [t.placeName, t.text]), [['Заражённая деревня', 'разбитые ставни']]);   // «костёр» уже есть
   assert.deepEqual(out.notes, []);                                              // перемена уже записана, неизвестное место отброшено
   out = parsePlace({ current: { name: 'лагерная стоянка' }, traits: [{ place: 'Лагерь', text: 'туман у воды' }] }, ctx);
-  assert.equal(out[0].current, null);                                           // уже здесь: сцена не меняется
+  assert.equal(out[0].current, null);                                           // уже здесь: место не меняется
   assert.equal(out[0].traits[0].placeId, 'p2');
   out = parsePlace({ current: { name: 'Побережье Мечей' } }, ctx)[0];
   assert.deepEqual(out.current, { id: 'p1', name: 'Побережье Мечей' });

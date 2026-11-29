@@ -164,13 +164,13 @@ export function startChronicle(deps) {
     if (busy) { queued = { index, force }; trace(index, { state: 'в очереди', why: 'служба занята прошлым запросом' }); return false; }
     const s = scene();
     const pm = s?.get().personaMismatch;
-    if (pm) { note = `Пауза: в Таверне персона «${pm.tavern}», а в чате привязана «${pm.bound}». Выберите в строке сцены (⚠).`; trace(index, { state: 'пауза', why: 'персона Таверны не совпадает с привязанной к чату' }); notify(); return false; }
+    if (pm) { note = `Пауза: в Таверне персона «${pm.tavern}», а в чате привязана «${pm.bound}». Выберите в строке Кадра (⚠).`; trace(index, { state: 'пауза', why: 'персона Таверны не совпадает с привязанной к чату' }); notify(); return false; }
     const message = ctx().chat?.[index];
     if (!s?.get().hasChat || !message || message.is_user) { note = 'Нет ответа рассказчика для разбора.'; notify(); return false; }
     const cfg = settings.chronicle ?? {};
     const auto = { rel: cfg.autoApplyRelations !== false, scene: cfg.autoApplyScene !== false, items: cfg.autoApplyItems !== false, body: cfg.autoApplyBody !== false, journal: cfg.autoApplyJournal !== false, place: cfg.autoApplyPlace !== false, know: cfg.autoApplyKnow !== false };
     // повторный разбор того же ответа (кнопка, перегенерация): прежние автоматические правки от него сначала снимаются,
-    // чтобы изменения не удваивались и состав сцены считался от состояния до этого ответа
+    // чтобы изменения не удваивались и состав кадра считался от состояния до этого ответа
     if (cfg.relations && auto.rel) s.revertAt(index, 'rel');
     if (cfg.relations && auto.rel) s.revertAt(index, 'moment');
     if (cfg.journal && auto.journal) s.revertAt(index, 'quest');
@@ -207,7 +207,7 @@ export function startChronicle(deps) {
         const got = results[task];
         if (!got) continue;
         if (task === 'scene' && auto.scene) {
-          // состав сцены применяется сразу: следующие задачи уже видят, кто рядом
+          // состав кадра применяется сразу: следующие задачи уже видят, кто рядом
           for (const p of got) {
             if (p.kind === 'newperson') { const pid = s.applyNewPerson({ ...p, at: index }); if (pid) { applied += 1; if (settings.chronicle.newToCards) shared.cards?.addFromPerson({ id: pid, name: p.name, aliases: p.aliases }); } }
             else if (s.applyCastChange({ personId: p.personId, present: p.kind === 'arrive', at: index, label: p.label })) applied += 1;

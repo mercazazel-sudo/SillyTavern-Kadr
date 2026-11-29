@@ -381,7 +381,7 @@ export function customTheme(bodyHex, numHex) {
   };
 }
 
-// ---------- сцена (только браузер) ----------
+// ---------- 3D-рендер (только браузер) ----------
 const LIGHT = norm([-0.35, 0.55, 0.75]);
 const HALF = norm(add(LIGHT, [0, 0, 1]));
 

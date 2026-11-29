@@ -1,5 +1,5 @@
 /**
- * d20 жизни: режим сцены, одноразовые подсказки рассказчику, случайные события против «Мэри Сью» и близость
+ * d20 жизни: режим, одноразовые подсказки рассказчику, случайные события против «Мэри Сью» и близость
  * (лесенка стадий и кубик направления, перенесены из Кулис).
  *
  * Режимы без порядка и очков: подсказка рассказчику и включатель инструментов.
@@ -17,7 +17,7 @@ export const MODES = Object.freeze([
   { id: 'work', ru: 'Работа', icon: '💼', hint: 'работа, учёба, дела', rule: 'at work: duties, colleagues, schedules and small pressures; people keep a professional face; business interrupts private talk.' },
   { id: 'leisure', ru: 'Отдых', icon: '☕', hint: 'прогулка, встреча, кафе, развлечения', rule: 'leisure: a walk, a meeting, a cafe, an outing; a relaxed pace, small talk and shared moments; the surroundings add colour.' },
   { id: 'fight', ru: 'Бой', icon: '⚔', hint: 'схватка, один обмен за раз', rule: 'combat: keep it tense and physical, one exchange at a time; do not resolve the whole fight in a single reply; the enemy acts with purpose; every hit has a cost.' },
-  { id: 'intimacy', ru: 'Интим', icon: '💕', hint: 'накал сцены и свои записи', rule: 'an intimate scene: follow the intimacy stage; no skipping ahead.' },
+  { id: 'intimacy', ru: 'Интим', icon: '💕', hint: 'накал и свои записи', rule: 'an intimate scene: follow the intimacy stage; no skipping ahead.' },
 ]);
 export const MODE_IDS = MODES.map(m => m.id);
 /** Наборы режимов: приключенческий и «обычная жизнь». Бой и Интим есть в обоих, в обычной жизни бой называется «Драка». */
@@ -166,7 +166,7 @@ export function rollEvent({ modeId = '', tension = 0, present = [], includePerso
 const clip = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 // ---------- накал близости ----------
-/** Пять зон накала сцены: рассказчик пишет на уровне текущей зоны и сам вверх не перескакивает. */
+/** Пять зон накала: рассказчик пишет на уровне текущей зоны и сам вверх не перескакивает. */
 export const HEAT = Object.freeze([
   { id: 'warm', ru: 'Тепло', hint: 'взгляды, близость', rule: 'warmth only: glances, pauses, nearness, light touches, clothes stay on; stop before a kiss and hand the turn over' },
   { id: 'hot', ru: 'Жар', hint: 'ласки, поцелуи', rule: 'kisses and caresses, clothes loosening; do not go further on your own, hand the turn over before the act' },
@@ -199,7 +199,7 @@ export const HEAT_ACTS = Object.freeze([
 ]);
 export const HEAT_ACT_IDS = Object.freeze(HEAT_ACTS.map(a => a.id));
 export const HEAT_NOTE_KINDS = Object.freeze(['scene', 'once', 'limit']);
-export const HEAT_NOTE_RU = Object.freeze({ scene: 'вся сцена', once: 'один ход', limit: 'граница' });
+export const HEAT_NOTE_RU = Object.freeze({ scene: 'до конца интима', once: 'один ход', limit: 'граница' });
 const HEAT_LIMITS = Object.freeze({ notes: 14, text: 200 });
 
 /** Накал из сырых данных чата; пустое значение: накала нет. Старая «лесенка» (stage) переносится на ближайшую зону. */
@@ -312,7 +312,7 @@ export function fateLines(fate, { diceCheck = false, names = {} } = {}) {
 }
 
 
-// ---------- режим сцены сам: по месту и словам рассказа ----------
+// ---------- режим сам: по месту и словам рассказа ----------
 const lastSegment = place => String(place ?? '').split('›').map(s => s.trim()).filter(Boolean).pop() ?? '';
 const CAMP_PLACE = /лагер|палатк|привал|бивак|ночлег|стоянк/iu;
 /** Чужой лагерь или поселение («Лагерь гоблинов», «гоблинский лагерь»): это место, а не привал отряда. */
@@ -362,7 +362,7 @@ export const CHECK_MODE_RU = Object.freeze({ normal: 'обычный бросо�
 export const OUTCOME_RU = Object.freeze({ dodge: 'уворот удался', hit: 'ранен', 'crit-hit': 'тяжело ранен', 'crit-dodge': 'идеальный уворот', success: 'удалось', fail: 'не удалось', 'crit-success': 'блестяще удалось', 'crit-fail': 'провал' });
 /** Все исходы броска: уворот и попытка. */
 export const OUTCOMES = Object.freeze(Object.keys(OUTCOME_RU));
-/** Что рассказчику велено делать: довести сцену до удара и закончить строкой с порогом сложности. */
+/** Что рассказчику велено делать: довести эпизод до удара и закончить строкой с порогом сложности. */
 export const CHECK_INSTRUCTION = 'd20 check: when luck should decide an outcome for the player character, write the scene up to the moment of decision and END the reply with exactly one line [[КУБ: <what is at stake, 2-5 words> | сложность <1-20> | <обычно|преимущество|помеха> | <уворот|действие>]], then stop: never narrate whether it works or how the player character reacts. Use "уворот" when an attack or danger targets the character (a failure means a wound); use "действие" when the character tries something uncertain (deceive, persuade, sneak, spot, climb, force, resist a spell) and a failure only means it goes wrong. Call a check only when the stakes matter and the result is truly open, at most once in several replies, never when the story already decided the outcome and never in an intimate scene. Difficulty 8 easy, 12 moderate, 16 hard, 19 near-impossible; advantage when the character has the edge (cover, surprise, skill, preparation), disadvantage when hindered (wounded, off-balance, surrounded, rushed); the result arrives next as a "dice result" line: narrate exactly that outcome';
 const CHECK_RE = /\[\[\s*(?:КУБ|CUBE|DICE)\s*:([^\]]*)\]\]/iu;
 /** Вид проверки: dodge это опасность (при провале рана), skill это попытка (обман, убеждение, скрытность…), при провале просто неудача. */

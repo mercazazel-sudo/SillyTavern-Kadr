@@ -46,7 +46,7 @@ const cleanDate = raw => {
 };
 
 // ---------- кто в кадре ----------
-/** Список участников сцены: [{ id, name, persona, present }]. */
+/** Список состава кадра: [{ id, name, persona, present }]. */
 export function normalizeCast(raw) {
   const out = [];
   const seen = new Set();

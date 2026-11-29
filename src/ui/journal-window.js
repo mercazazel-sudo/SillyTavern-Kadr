@@ -80,7 +80,7 @@ export function startJournalWindow(deps) {
     const acts = open
       ? `<button class="sj-btn sj-pri" data-act="st-done">Выполнен</button><button class="sj-btn" data-act="st-failed">Провален</button><button class="sj-btn" data-act="${q.status === 'paused' ? 'st-active' : 'st-paused'}">${q.status === 'paused' ? 'Вернуть в работу' : 'Отложить'}</button><button class="sj-btn" data-act="st-dropped">Бросить</button>`
       : '<button class="sj-btn sj-pri" data-act="st-active">Вернуть в работу</button>';
-    const track = open ? `<button class="sj-btn" data-act="track" title="Этот квест виден в строке сцены">${q.tracked ? '◆ отслеживается' : '◇ отслеживать'}</button>` : '';
+    const track = open ? `<button class="sj-btn" data-act="track" title="Этот квест виден в строке Кадра">${q.tracked ? '◆ отслеживается' : '◇ отслеживать'}</button>` : '';
     const title = editing?.kind === 'title' && editing.id === q.id
       ? `<input id="sj-edit-title" class="sj-wide" value="${esc(q.title)}" aria-label="Название"><button class="sj-btn sj-pri" data-act="title-save">Сохранить</button>`
       : `<h2>${esc(q.title)}<span class="sj-stat ${q.status}">${STATUS_RU[q.status]}</span> <button class="sj-st" data-act="title-edit" title="переименовать" aria-label="Переименовать">✎</button></h2>`;

@@ -1,7 +1,7 @@
 /**
  * Анкеты персонажей: карточка в разделах («База», «Внешность», «Голос»…), собранная из записей лорбуков вида
  * «[ Имя ] - Раздел». Библиотека карточек общая, а набор подключённых карточек у каждого чата свой.
- * Рассказчику уходят разделы по правилам «когда слать» (всегда, при выходе на сцену, в паре, в бою, в близости,
+ * Рассказчику уходят разделы по правилам «когда слать» (всегда, при появлении в кадре, в паре, в бою, в близости,
  * по ключам, никогда); записи лорбука этих персонажей вместо них из запроса убираются.
  * Чистая логика: Таверны и DOM не знает. Токены считает служба (настоящий счётчик), здесь только оценка.
  */
@@ -22,7 +22,7 @@ const TITLE_KIND = Object.freeze({
 export const kindOfTitle = title => TITLE_KIND[String(title ?? '').trim().toLowerCase()] ?? 'other';
 
 export const WHEN = Object.freeze({
-  always: 'всегда', entrance: 'при выходе на сцену', pair: 'в паре', fight: 'в бою', intim: 'в интиме', keys: 'по ключам', never: 'никогда',
+  always: 'всегда', entrance: 'при появлении в кадре', pair: 'в паре', fight: 'в бою', intim: 'в интиме', keys: 'по ключам', never: 'никогда',
 });
 export const WHEN_IDS = Object.keys(WHEN);
 /** Правила по умолчанию: частое и короткое всегда, тяжёлое только когда нужно. */
@@ -167,7 +167,7 @@ export function normalizeLibrary(raw) {
   return { cards };
 }
 export const emptyChatCards = () => ({ ids: [], entered: {} });
-/** Набор карточек чата: какие подключены и когда персонаж вышел на сцену (номер сообщения). */
+/** Набор карточек чата: какие подключены и когда персонаж появился в кадре (номер сообщения). */
 export function normalizeChatCards(raw) {
   const ids = [...new Set((Array.isArray(raw?.ids) ? raw.ids : []).map(i => clip(i, 40)).filter(Boolean))].slice(0, LIMITS.attached);
   const entered = {};
@@ -178,7 +178,7 @@ export function normalizeChatCards(raw) {
 // ---------- сопоставление и выбор ----------
 const wordsOf = s => norm(s).match(/[\p{L}'’]{3,}/gu) ?? [];
 export const cardNames = card => [card.name, ...(card.aliases ?? [])].map(norm).filter(Boolean);
-/** Человек из состава сцены, которому принадлежит карточка: по имени, по псевдониму или по первому слову имени. */
+/** Человек из состава кадра, которому принадлежит карточка: по имени, по псевдониму или по первому слову имени. */
 export function matchPerson(card, people) {
   const names = cardNames(card);
   const first = new Set(names.flatMap(n => wordsOf(n)));
@@ -227,7 +227,7 @@ export function selectSections(library, attachedIds, ctx) {
       const rule = section.when ?? DEFAULT_WHEN[section.kind] ?? 'keys';
       let why = '';
       if (rule === 'always') why = 'всегда';
-      else if (rule === 'entrance') { const at = person ? entered[person.id] : undefined; if (at === undefined || chatLength - at <= entranceWindow) why = 'выход на сцену'; }
+      else if (rule === 'entrance') { const at = person ? entered[person.id] : undefined; if (at === undefined || chatLength - at <= entranceWindow) why = 'появление в кадре'; }
       else if (rule === 'pair') { if (here && namedPresent >= 2 && named) why = 'в паре'; }
       else if (rule === 'fight') { if (here && (mode === 'fight' || tension >= 3)) why = 'бой'; }
       else if (rule === 'intim') { if (here && (mode === 'intimacy' || stage)) why = 'интим'; }

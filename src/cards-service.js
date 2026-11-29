@@ -85,7 +85,7 @@ export function startCards(deps) {
     });
     return { info, picked };
   }
-  /** Кто вышел на сцену, а кто ушёл: от этого зависит правило «при выходе на сцену». */
+  /** Кто появился в кадре, а кто ушёл: от этого зависит правило «при появлении в кадре». */
   function trackEntrances(info) {
     if (!info) return;
     const lib = activeLibrary();
@@ -137,7 +137,7 @@ export function startCards(deps) {
     return id;
   };
   /**
-   * Анкета для человека из сцены, которого нет в лорбуке: второстепенная, с одним пустым разделом «Описание».
+   * Анкета для человека из кадра, которого нет в лорбуке: второстепенная, с одним пустым разделом «Описание».
    * Имя и прозвища берутся из состава чата. Если анкета с таким именем уже есть, возвращается она.
    */
   const addFromPerson = person => {
@@ -150,7 +150,7 @@ export function startCards(deps) {
     const aliases = [...new Set([...(Array.isArray(person.aliases) ? person.aliases : []), ...known].map(a => String(a ?? '').trim()).filter(a => a && !sameName(a, name)))].slice(0, 12);
     const id = newId();
     mutateLib(lib => { lib.cards.push({ id, name, tier: 'minor', aliases, image: '', sections: [{ id: 's1', kind: 'basic', title: 'Описание', text: '' }] }); });
-    note = `Анкета «${name}» создана из сцены: заполните описание.`;
+    note = `Анкета «${name}» создана по герою из кадра: заполните описание.`;
     notify();
     return id;
   };

@@ -2,7 +2,7 @@
  * Окно «Карта»: места показаны плитками с иконками, названием и тумблером «карточка уходит рассказчику».
  * Группы (папки) раскрываются по клику, внутри них подгруппы и места; у места внутри карточки видны его подместа
  * такими же плитками. Сверху хлебные крошки, по ним можно вернуться на любой уровень.
- * «Сделать текущим» ставит место сцены, и его карточка уходит рассказчику. Находки и перемены от Архивариуса
+ * «Сделать текущим» ставит текущее место, и его карточка уходит рассказчику. Находки и перемены от Архивариуса
  * попадают в слой этого чата, основа места (библиотека) от них не меняется.
  */
 import { esc } from './dom.js';
@@ -12,7 +12,7 @@ import { childrenOf, chainOf, canMove, pathOf, descendantsOf, LORE_WHEN, LORE_WH
 const ICON_FOLDER = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 12a3 3 0 0 1 3-3h10l4 5h18a3 3 0 0 1 3 3v21a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z"/></svg>';
 const ICON_PLACE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4c-8 0-14 6-14 14 0 10 14 26 14 26s14-16 14-26c0-8-6-14-14-14z"/><circle cx="24" cy="18" r="5" class="hole"/></svg>';
 
-const switchHtml = (id, on) => `<span class="sj-sw2${on ? ' on' : ''}" role="switch" tabindex="0" aria-checked="${on}" data-cardtoggle="${esc(id)}" title="${on ? 'Карточка включена: уходит рассказчику, когда сцена здесь' : 'Карточка выключена: рассказчику не уходит'}"><i></i></span>`;
+const switchHtml = (id, on) => `<span class="sj-sw2${on ? ' on' : ''}" role="switch" tabindex="0" aria-checked="${on}" data-cardtoggle="${esc(id)}" title="${on ? 'Карточка включена: уходит рассказчику, когда герои здесь' : 'Карточка выключена: рассказчику не уходит'}"><i></i></span>`;
 
 export function startMapWindow(deps) {
   const { shared, settings } = deps;
@@ -49,7 +49,7 @@ export function startMapWindow(deps) {
     const inside = isFolder ? descendantsOf(nodes, n.id).filter(x => x.kind !== 'folder') : [];
     const off = isFolder ? inside.length > 0 && inside.every(x => (info.map.off ?? []).includes(x.id)) : (info.map.off ?? []).includes(n.id);
     const sub = isFolder ? (kids.length ? `внутри: ${kids.length}` : 'пусто') : (kids.length ? `подмест: ${kids.length}` : '');
-    const badge = here ? '<span class="bd">сцена здесь</span>' : within ? '<span class="bd soft">сцена внутри</span>' : '';
+    const badge = here ? '<span class="bd">мы здесь</span>' : within ? '<span class="bd soft">мы внутри</span>' : '';
     return `<div class="sj-tile${isFolder ? ' folder' : ''}${here ? ' here' : ''}${within ? ' within' : ''}${off ? ' off' : ''}" role="button" tabindex="0" draggable="true" data-dropid="${esc(n.id)}" data-open="${esc(n.id)}" title="${esc(pathOf(nodes, n.id) || n.name)}">
       ${isFolder && !inside.length ? '' : switchHtml(n.id, !off)}
       <button class="sj-tdel" data-deltile="${esc(n.id)}" title="Удалить${kids.length ? ' вместе с вложенными' : ''}" aria-label="Удалить">🗑</button>
@@ -127,11 +127,11 @@ export function startMapWindow(deps) {
     const aside = `<aside class="sj-maside"><div class="sj-pic${n.image ? '' : ' none'}">${n.image ? `<img src="${esc(n.image)}" alt="${esc(n.name)}">` : `<div class="ph">${ICON_PLACE}<span>картинки нет</span></div>`}</div>
       <div class="sj-add"><label class="sj-btn" title="Загрузить картинку места">${n.image ? 'Сменить картинку' : 'Загрузить картинку'}<input type="file" accept="image/*" data-pimg hidden></label>${n.image ? '<button class="sj-btn" data-act="noimg">Убрать</button>' : ''}</div></aside>`;
     return `<div class="sj-mcols"><div class="sj-mmain"><div class="sj-mhead"><input class="sj-nm" data-pname value="${esc(n.name)}" aria-label="Название"><div class="sj-mmeta">${n.local ? 'место только этого чата' : 'общая библиотека'}</div></div>
-      <div class="sj-mbar"><button class="sj-bigsw${cardOn ? ' on' : ''}" role="switch" aria-checked="${cardOn}" data-cardtoggle="${esc(n.id)}"><i></i><span>Карточка ${cardOn ? 'включена' : 'выключена'}<small>${cardOn ? 'уходит рассказчику, когда сцена здесь' : 'рассказчик её не получает'}</small></span></button>
+      <div class="sj-mbar"><button class="sj-bigsw${cardOn ? ' on' : ''}" role="switch" aria-checked="${cardOn}" data-cardtoggle="${esc(n.id)}"><i></i><span>Карточка ${cardOn ? 'включена' : 'выключена'}<small>${cardOn ? 'уходит рассказчику, когда герои здесь' : 'рассказчик её не получает'}</small></span></button>
         <button class="sj-btn${isHere ? ' sj-pri' : ''}" data-act="here">${isHere ? '◉ Обстановка здесь' : 'Сделать текущим'}</button>
         <button class="sj-btn sj-del" data-act="delplace" title="Удалить это место${kids.length ? ' вместе с вложенными' : ''}">Удалить${kids.length ? ` (с вложенными: ${kids.length})` : ''}</button></div>
       ${kids.length ? tilesSection(info, 'Внутри', kids, '') : ''}
-      ${panel('Описание', 'для сцены: уходит рассказчику, когда герои здесь', `<textarea data-pdesc rows="5" aria-label="Описание">${esc(n.description ?? '')}</textarea>`)}
+      ${panel('Описание', 'уходит рассказчику, когда герои здесь', `<textarea data-pdesc rows="5" aria-label="Описание">${esc(n.description ?? '')}</textarea>`)}
       ${loreHtml(info, n)}
       ${panel('Приметы', 'что здесь есть', `${n.local ? '' : listHtmlChips(n.traits, 'traits', 'library', true)}${listHtmlChips(n.local ? n.traits : o.traits, 'traits', 'chat', true)}
         <div class="sj-add"><input data-newtrait placeholder="мост из тросов, выжженная трава…" aria-label="Примета"><select data-traitscope style="width:auto"><option value="chat">в этом чате</option>${n.local ? '' : '<option value="library">в библиотеку</option>'}</select><button class="sj-btn" data-act="addtrait">+</button></div>`)}
@@ -183,7 +183,7 @@ export function startMapWindow(deps) {
         rows.push(`<div class="sj-tr${n.id === cur ? ' cur' : ''}${isFolder ? ' folder' : ''}${off ? ' off' : ''}" role="treeitem" tabindex="0" draggable="true" data-dropid="${esc(n.id)}" data-open="${esc(n.id)}" style="--d:${depth}" title="${esc(pathOf(nodes, n.id) || n.name)}">
           <span class="car" data-tcar="${esc(n.id)}" role="button" aria-label="${open ? 'Свернуть' : 'Раскрыть'}">${kids.length ? (open ? '▾' : '▸') : ''}</span><span class="nm">${esc(n.name)}</span>
           ${lore.get(n.id) ? `<span class="lc" title="записей лорбука: ${lore.get(n.id)}">${lore.get(n.id)}</span>` : ''}
-          <span class="st">${here === n.id ? '<i class="here" title="сцена здесь"></i>' : ''}${has(info, 'seen', n.id) ? '<i class="seen" title="герои бывали"></i>' : ''}${n.danger ? '<i class="danger" title="опасно или закрыто"></i>' : ''}</span></div>`);
+          <span class="st">${here === n.id ? '<i class="here" title="мы здесь"></i>' : ''}${has(info, 'seen', n.id) ? '<i class="seen" title="герои бывали"></i>' : ''}${n.danger ? '<i class="danger" title="опасно или закрыто"></i>' : ''}</span></div>`);
         if (kids.length && open) walk(kids, depth + 1);
       }
     };
@@ -210,11 +210,11 @@ export function startMapWindow(deps) {
     const info2 = `<aside class="sj-winfo"><div class="ih">${esc(n.name)}</div>
       <div class="sj-pic${n.image ? '' : ' none'}">${n.image ? `<img src="${esc(n.image)}" alt="${esc(n.name)}">` : `<div class="ph">${ICON_PLACE}<span>картинки нет</span></div>`}</div>
       <div class="sj-add" style="padding:0 12px 6px"><label class="sj-btn" title="Загрузить картинку места">${n.image ? 'Сменить' : 'Загрузить картинку'}<input type="file" accept="image/*" data-pimg hidden></label>${n.image ? '<button class="sj-btn" data-act="noimg">Убрать</button>' : ''}</div>
-      <div class="sj-wsws">${wsw('', isHere, 'Сейчас здесь', 'герои в этом месте: оно становится местом сцены', 'data-act="heretoggle"')}${wsw('', cardOn, 'Рассказчик знает', 'карточка и привязанные записи уходят в запрос', `data-cardtoggle="${esc(n.id)}"`)}${wsw('seen', has(info, 'seen', n.id), 'Герои бывали', '', 'data-flag="seen"')}${wsw('', has(info, 'pin', n.id), 'Закреплено', 'показывать выше дерева', 'data-flag="pin"')}${wsw('warn', Boolean(n.danger), 'Опасно или закрыто', 'красная отметка на дереве', 'data-flag="danger"')}</div>${dl}</aside>`;
+      <div class="sj-wsws">${wsw('', isHere, 'Сейчас здесь', 'герои в этом месте: оно становится текущим местом', 'data-act="heretoggle"')}${wsw('', cardOn, 'Рассказчик знает', 'карточка и привязанные записи уходят в запрос', `data-cardtoggle="${esc(n.id)}"`)}${wsw('seen', has(info, 'seen', n.id), 'Герои бывали', '', 'data-flag="seen"')}${wsw('', has(info, 'pin', n.id), 'Закреплено', 'показывать выше дерева', 'data-flag="pin"')}${wsw('warn', Boolean(n.danger), 'Опасно или закрыто', 'красная отметка на дереве', 'data-flag="danger"')}</div>${dl}</aside>`;
     return `<div class="sj-wart"><div class="sj-wbody">
         ${crumbsHtml(info, n.id)}
         <div class="sj-mhead"><input class="sj-nm" data-pname value="${esc(n.name)}" aria-label="Название"><div class="sj-mmeta">${(n.aliases ?? []).length ? `также: ${esc(n.aliases.join(', '))}` : ''}</div></div>
-        ${panel('Описание', 'для сцены: уходит рассказчику, когда герои здесь', `<textarea data-pdesc rows="6" aria-label="Описание">${esc(n.description ?? '')}</textarea>`)}
+        ${panel('Описание', 'уходит рассказчику, когда герои здесь', `<textarea data-pdesc rows="6" aria-label="Описание">${esc(n.description ?? '')}</textarea>`)}
         ${panel('Приметы', 'что здесь есть', `${n.local ? '' : listHtmlChips(n.traits, 'traits', 'library', true)}${listHtmlChips(n.local ? n.traits : o.traits, 'traits', 'chat', true)}
           <div class="sj-add"><input data-newtrait placeholder="мост из тросов, выжженная трава…" aria-label="Примета"><select data-traitscope style="width:auto"><option value="chat">в этом чате</option>${n.local ? '' : '<option value="library">в библиотеку</option>'}</select><button class="sj-btn" data-act="addtrait">+</button></div>`)}
         ${panel('Перемены', 'что изменилось в этом чате', `${listHtmlChips(n.local ? n.notes : o.notes, 'notes', 'chat', true)}
@@ -240,7 +240,7 @@ export function startMapWindow(deps) {
     const lore = (info.placeLinks ?? []).filter(l => l.placeId === c.id).length;
     const chips = [c.type, kids.length ? `внутри: ${kids.length}` : '', lore ? `лорбук: ${lore}` : '', off ? 'рассказчик не знает' : ''].filter(Boolean).map(x => `<span class="sj-wchip">${esc(x)}</span>`).join('');
     return `<div class="sj-wcard${here ? ' here' : ''}${off ? ' off' : ''}${isFolder ? ' folder' : ''}" role="button" tabindex="0" draggable="true" data-dropid="${esc(c.id)}" data-open="${esc(c.id)}">
-      <div class="im">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : (isFolder ? ICON_FOLDER : ICON_PLACE)}${here ? '<span class="badge">сцена здесь</span>' : ''}</div>
+      <div class="im">${c.image ? `<img src="${esc(c.image)}" alt="" loading="lazy">` : (isFolder ? ICON_FOLDER : ICON_PLACE)}${here ? '<span class="badge">мы здесь</span>' : ''}</div>
       <div class="bd"><h4>${esc(c.name)}<span class="st">${here ? '<i class="here"></i>' : ''}${has(info, 'seen', c.id) ? '<i class="seen"></i>' : ''}${c.danger ? '<i class="danger"></i>' : ''}</span></h4>
         ${isFolder ? '' : `<p>${esc(snippet(c.description))}</p>`}<div class="mt">${chips}</div>
         ${isFolder || here ? '' : `<div class="qa"><button class="sj-btn" data-hereid="${esc(c.id)}">Мы здесь</button></div>`}</div></div>`;
@@ -310,7 +310,7 @@ export function startMapWindow(deps) {
     const crumbs = q ? '' : crumbsHtml(info, sel ? sel.id : path);
     const back = !q && (sel || path) ? '<button class="sj-btn" data-act="back">← Назад</button>' : '';
     const viewSw = `<span class="sj-viewsw" role="group" aria-label="Вид"><button type="button" data-view="wiki" aria-pressed="${view === 'wiki'}">Вики</button><button type="button" data-view="list" aria-pressed="${view === 'list'}">Список</button><button type="button" data-view="tiles" aria-pressed="${view === 'tiles'}">Плитки</button></span>`;
-    win.innerHTML = `<div class="sj-wh"><h2>Карта</h2><span class="sj-sub">${cur ? `сцена: ${esc(pathOf(nodes, cur.id))}` : 'текущее место не выбрано'}${note ? ` · ${esc(note)}` : ''}</span>${viewSw}<button class="sj-btn sj-x" data-act="close" aria-label="Закрыть">×</button></div>
+    win.innerHTML = `<div class="sj-wh"><h2>Карта</h2><span class="sj-sub">${cur ? `сейчас: ${esc(pathOf(nodes, cur.id))}` : 'текущее место не выбрано'}${note ? ` · ${esc(note)}` : ''}</span>${viewSw}<button class="sj-btn sj-x" data-act="close" aria-label="Закрыть">×</button></div>
       ${view === 'list' ? `<div class="sj-mapbody wiki">${kulisy}${listHtml(info)}</div>` : view === 'wiki' ? `<div class="sj-mapbody wiki">${kulisy}${wikiHtml(info)}</div>` : `<div class="sj-mapbody"><div class="sj-maptop">${back}<input data-search value="${esc(search)}" placeholder="Поиск места" aria-label="Поиск">${crumbs}</div>${kulisy}${body}</div>`}`;
   }
 
@@ -341,7 +341,7 @@ export function startMapWindow(deps) {
     const notes = listHtmlChips(n.local ? n.notes : o.notes, 'notes', 'chat', true);
     const sent = info.placeLines.length && isHere ? `<div class="sj-tell"><div class="sj-lbl">Уйдёт рассказчику</div><pre>${esc(info.placeLines.join('\n'))}</pre></div>` : '';
     return `${n.image ? `<div class="sj-mpic"><img src="${esc(n.image)}" alt="${esc(n.name)}"></div>` : ''}
-      <div class="sj-sgrp">${mtog(isHere, 'Сейчас здесь', 'герои тут: место становится местом сцены', 'data-act="heretoggle"')}${mtog(cardOn, 'Рассказчик знает', 'карточка и записи лорбука уходят в запрос', `data-cardtoggle="${esc(n.id)}"`)}</div>
+      <div class="sj-sgrp">${mtog(isHere, 'Сейчас здесь', 'герои тут: место становится текущим', 'data-act="heretoggle"')}${mtog(cardOn, 'Рассказчик знает', 'карточка и записи лорбука уходят в запрос', `data-cardtoggle="${esc(n.id)}"`)}</div>
       <div class="sj-sgrp"><div class="gh">Описание</div><textarea class="sj-mdesc" data-pdesc rows="5" aria-label="Описание">${esc(n.description ?? '')}</textarea></div>
       ${kids.length ? `<div class="sj-sgrp"><div class="gh">Внутри</div>${kids.map(k => mobileRow(info, k)).join('')}</div>` : ''}
       ${mdet('traits', `Приметы${(n.local ? n.traits : [...n.traits, ...o.traits]).length ? ` · ${(n.local ? n.traits : [...n.traits, ...o.traits]).length}` : ''}`, `${traits}<div class="sj-add"><input data-newtrait placeholder="мост из тросов, выжженная трава…" aria-label="Примета"><select data-traitscope style="width:auto"><option value="chat">в этом чате</option>${n.local ? '' : '<option value="library">в библиотеку</option>'}</select><button class="sj-btn" data-act="addtrait">+</button></div>`)}
@@ -361,7 +361,7 @@ export function startMapWindow(deps) {
     const kulisy = plan && (plan.freshLib || plan.chatPlaces) ? `<button class="sj-btn sj-pri" data-act="import" style="width:100%;margin-bottom:8px">Перенести из Кулис</button>` : '';
     const title = sel ? sel.name : grp ? grp.name : 'Карта';
     const back = !q && (sel || grp) ? '<button class="sj-btn sj-back" data-act="back" aria-label="Назад">‹</button>' : '';
-    const subtitle = sel || grp ? pathOf(nodes, (sel ?? grp).id) : (cur ? `сцена: ${pathOf(nodes, cur.id)}` : 'место сцены не выбрано');
+    const subtitle = sel || grp ? pathOf(nodes, (sel ?? grp).id) : (cur ? `сейчас: ${pathOf(nodes, cur.id)}` : 'текущее место не выбрано');
     let body;
     if (q) {
       const found = nodes.filter(n => matches(n, q)).sort(byName);
@@ -372,7 +372,7 @@ export function startMapWindow(deps) {
       const items = (grp ? childrenOf(nodes, grp.id) : nodes.filter(x => !x.parentId || !nodes.some(y => y.id === x.parentId))).sort(byName);
       const inner = grp ? descendantsOf(nodes, grp.id).filter(x => x.kind !== 'folder') : [];
       const groupOn = inner.some(x => !(info.map.off ?? []).includes(x.id));
-      const nowBtn = cur && (!grp || cur.id !== grp.id) ? `<button type="button" class="sj-mnow" data-open="${esc(cur.id)}"><span>Сцена сейчас</span><b>${esc(cur.name)}</b><span class="go">›</span></button>` : '';
+      const nowBtn = cur && (!grp || cur.id !== grp.id) ? `<button type="button" class="sj-mnow" data-open="${esc(cur.id)}"><span>Мы сейчас</span><b>${esc(cur.name)}</b><span class="go">›</span></button>` : '';
       const more = `${(info.map.off ?? []).length ? '<button class="sj-btn" data-act="allon">Включить все карточки</button>' : ''}<button class="sj-btn" data-act="placefile">Импорт из файла</button><button class="sj-btn" data-act="renest">Вложенность из Кулис</button>`;
       body = `${kulisy}${nowBtn}${grp && inner.length ? `<div class="sj-sgrp">${mtog(groupOn, 'Рассказчик знает места группы', groupOn ? `выключит все ${inner.length} разом` : `включит все ${inner.length} разом`, `data-cardtoggle="${esc(grp.id)}"`)}</div>` : ''}
         ${items.length ? `<div class="sj-sgrp">${items.map(n => mobileRow(info, n)).join('')}</div>` : `<div class="sj-none">${grp ? 'Здесь пока пусто.' : 'Мест пока нет.'} Кнопки ниже добавят первое.</div>`}

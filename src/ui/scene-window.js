@@ -1,6 +1,6 @@
 /**
  * Окно «Обстановка»: время (прыжки и точная установка), место, настройки и то, что уйдёт рассказчику.
- * Открывается кликом по строке сцены. Читает shared.scene.get(), действия отдаёт сервису.
+ * Открывается кликом по строке Кадра. Читает shared.scene.get(), действия отдаёт сервису.
  */
 import { report } from '../guard.js';
 import { esc } from './dom.js';
@@ -16,11 +16,11 @@ export function startSceneWindow(deps) {
   const { shared, settings } = deps;
   const overlay = document.createElement('div');
   overlay.id = 'sj-overlay';
-  overlay.className = 'sj-drawer';   // не окно поверх всего, а шторка прямо над полоской сцены в чате
+  overlay.className = 'sj-drawer';   // не окно поверх всего, а шторка прямо над строкой Кадра в чате
   overlay.hidden = true;
   overlay.innerHTML = '<div class="sj-win" role="region" aria-label="Обстановка" tabindex="-1"></div>';
   const win = overlay.firstElementChild;
-  /** Ставит шторку над полоской сцены (полоска появляется чуть позже окон, поэтому место ищется при открытии). */
+  /** Ставит шторку над строкой Кадра (полоска появляется чуть позже окон, поэтому место ищется при открытии). */
   const mount = () => {
     const strip = document.getElementById('sj-strip');
     const host = strip?.parentElement ?? document.getElementById('form_sheld');
@@ -72,7 +72,7 @@ export function startSceneWindow(deps) {
     const t = info.tension;
     const how = { text: 'сдвинулось по тексту рассказчика', manual: 'поставлено вручную', decay: 'остывает само', none: '' }[t.source] ?? '';
     return `<div><div class="sc-lbl">Напряжение</div>
-      <div class="sc-row"><div class="sc-tens" role="group" aria-label="Напряжение сцены">${LEVELS.map((l, i) => `<button class="sj-seg${i === t.level ? ' on' : ''}" data-ten="${i}" style="--tc:${esc(l.color)}" title="${esc(l.ru)}" aria-label="${esc(l.ru)}" aria-pressed="${i === t.level}"></button>`).join('')}</div>
+      <div class="sc-row"><div class="sc-tens" role="group" aria-label="Напряжение">${LEVELS.map((l, i) => `<button class="sj-seg${i === t.level ? ' on' : ''}" data-ten="${i}" style="--tc:${esc(l.color)}" title="${esc(l.ru)}" aria-label="${esc(l.ru)}" aria-pressed="${i === t.level}"></button>`).join('')}</div>
         <b class="sc-tl" style="--tc:${esc(t.color)}" title="${esc(how)}">${esc(t.ru)}</b></div></div>`;
   }
 
@@ -107,7 +107,7 @@ export function startSceneWindow(deps) {
       <button class="sj-btn sc-wide" data-act="state">Открыть «Состояние»</button></section>`;
   }
 
-  /** Место сцены: геометка и название (последняя часть пути). Менять место нужно на карте, клик по плашке открывает её. */
+  /** Текущее место: геометка и название (последняя часть пути). Менять место нужно на карте, клик по плашке открывает её. */
   function placeBlock(state) {
     const parts = state.place ? state.place.split('›').map(s => s.trim()).filter(Boolean) : [];
     const name = parts[parts.length - 1] ?? '';

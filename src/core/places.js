@@ -133,7 +133,7 @@ export function nestingFromKulisy(lib) {
 }
 /**
  * Локации чата Кулис → слой чата: места, связанные с библиотекой, дают наложение (приметы и перемены) на узел библиотеки,
- * остальные становятся местами этого чата с родителем. current: название места из сцены Кулис.
+ * остальные становятся местами этого чата с родителем. current: название места из Кулис.
  */
 export function mapFromKulisy(ku, libNodes) {
   const raw = ku?.world?.locations;
@@ -227,7 +227,7 @@ export function normalizeLinks(raw) {
 }
 /** Включена ли привязка в этом чате: у места не выключена карточка и сама запись не выключена. */
 export const loreEnabled = (link, map) => !(map.off ?? []).includes(link.placeId) && !(map.loreOff ?? []).includes(loreKey(link));
-/** Срабатывает ли привязка прямо сейчас: по месту сцены (сама сцена в этом месте или, у inside, внутри него). */
+/** Срабатывает ли привязка прямо сейчас: по текущему месту (герои в этом месте или, у inside, внутри него). */
 export function loreFires(link, map, nodes) {
   if (!map.current || !loreEnabled(link, map)) return false;
   if (link.when === 'here' || link.when === 'here_or_keys') return link.placeId === map.current;

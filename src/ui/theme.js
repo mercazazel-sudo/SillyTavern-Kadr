@@ -70,7 +70,7 @@ function rootVars() {
   if (chosen !== CUSTOM) { for (const k of ['panel', 'panel2', 'line', 'page', 'text', 'muted', 'accent']) root.removeProperty(`--sj-c-${k}`); return; }
   for (const [k, v] of Object.entries(themeFromAccent(customColor))) root.setProperty(`--sj-c-${k}`, v);
 }
-/** Перекрашивает все открытые окна, строку сцены и пульт. */
+/** Перекрашивает все открытые окна, строку Кадра и пульт. */
 export function applyTheme() {
   rootVars();
   for (const el of document.querySelectorAll('[data-world]')) el.dataset.cal = themeFor(el.dataset.world);

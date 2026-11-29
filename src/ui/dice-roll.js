@@ -1,5 +1,5 @@
 /**
- * Летящий куб для проверки «бросить куб» (плашка 🎲 в строке сцены): 1d20 или 2d20 с преимуществом или помехой, как в расширении «Кубик d20».
+ * Летящий куб для проверки «бросить куб» (плашка 🎲 в строке Кадра): 1d20 или 2d20 с преимуществом или помехой, как в расширении «Кубик d20».
  * Движок (физика и отрисовка на canvas) лежит в dice-engine.js. Результат выбирается заранее через crypto, анимация его только доигрывает.
  * Итог ни в поле ввода, ни в чат не вписывается: после приземления он записывается в проверку (scene.rollCheck) и уходит рассказчику
  * тем же путём, что и без анимации, а в строке остаётся значок с числом и исходом.
@@ -77,7 +77,7 @@ function showResult(results, check, res) {
 export function rollCheckWithDice({ scene, fromEl }) {
   const check = scene?.get?.()?.fate?.check;
   const fate = scene?.get?.()?.fate;
-  if (!check || check.roll || busy || fate?.mode === 'intimacy' || fate?.heat) return false;       // в интимной сцене куб не летит
+  if (!check || check.roll || busy || fate?.mode === 'intimacy' || fate?.heat) return false;       // во время интима куб не летит
   const count = check.mode === 'normal' ? 1 : 2;                                    // 1d20, а с преимуществом или помехой 2d20
   const results = Array.from({ length: count }, () => rollInt(20));
   const calm = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;

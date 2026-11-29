@@ -1,5 +1,5 @@
 /**
- * Окно «d20 жизни»: режим сцены (Путь, Остановка, Лагерь, Бой, Близость), кнопки «Привал / Лагерь / В путь»
+ * Окно «d20 жизни»: режим (Путь, Остановка, Лагерь, Бой, Близость), кнопки «Привал / Лагерь / В путь»
  * (одноразовая подсказка: компаньоны сами предлагают), случайное событие, проверка d20 и близость (накал из пяти зон и свои записи).
  * Одноразовое уходит рассказчику с ближайшим ответом. Читает shared.scene.get(), правки идут через сервис.
  */
@@ -26,12 +26,12 @@ export function startFateWindow(deps) {
     const set = MODE_SETS[f.set] ?? MODE_SETS.adventure;
     return `<div class="sj-lbl">Набор режимов</div>
       <div class="sj-add" style="margin:0 0 8px" role="group" aria-label="Набор режимов">${SET_IDS.map(id => `<button class="sj-chip${f.set === id ? ' on' : ''}" data-modeset="${id}" aria-pressed="${f.set === id}">${esc(MODE_SETS[id].ru)}</button>`).join('')}</div>
-      <div class="sj-lbl">Режим сцены</div>
+      <div class="sj-lbl">Режим</div>
       <div class="sj-modes">${modesOf(f.set).map(m => `<button class="sj-mode${f.mode === m.id ? ' on' : ''}" data-mode="${m.id}" aria-pressed="${f.mode === m.id}" title="${esc(m.hint)}"><span aria-hidden="true">${m.icon}</span> ${esc(m.ru)}</button>`).join('')}</div>
       <div class="sj-sub" style="margin:6px 0">Режим держится, пока вы его не смените; рассказчик подстраивает под него темп и детали.</div>
       <div class="sj-lbl" style="margin-top:12px">Предложить рассказчику</div>
       <div class="sj-add" style="margin:0">${set.nudges.map(k => `<button class="sj-btn" data-nudge="${k}" title="${esc(NUDGES[k].mode ? 'Одноразово и включает режим' : 'Одноразово: подсказка рассказчику')}">${esc(NUDGES[k].ru)}</button>`).join('')}</div>
-      <div class="sj-sub" style="margin-top:4px">Это подсказка, что персонажи сами тянут сцену туда. Персону не принуждают: она может отказаться.</div>`;
+      <div class="sj-sub" style="margin-top:4px">Это подсказка, что персонажи сами тянут историю туда. Персону не принуждают: она может отказаться.</div>`;
   }
 
   function eventHtml(info) {
@@ -52,7 +52,7 @@ export function startFateWindow(deps) {
     const c = info.fate.check;
     const hint = c => (c.kind === 'skill' ? `Меньше ${c.dc}: не вышло. Не меньше: удалось. Выпала 1: провал, 20: блестяще.` : `Меньше ${c.dc}: ранят. Не меньше: увернулись. Выпала 1: тяжёлая рана.`);
     const kindRu = c => (c.kind === 'skill' ? 'действие' : 'уворот');
-    const state = !c ? '<div class="sj-none">Проверки нет. Рассказчик назначит её сам, когда исход зависит от удачи (уворот, обман, скрытность и другое), или назначьте вручную. В интимной сцене проверки не назначаются.</div>'
+    const state = !c ? '<div class="sj-none">Проверки нет. Рассказчик назначит её сам, когда исход зависит от удачи (уворот, обман, скрытность и другое), или назначьте вручную. Во время интима проверки не назначаются.</div>'
       : c.roll ? `<div class="sj-ev"><div class="t">${esc(c.label)} (${kindRu(c)}): сложность ${c.dc}, ${esc(CHECK_MODE_RU[c.mode])}</div><div class="sj-sub">Выпало ${c.roll.roll}${c.roll.dice.length > 1 ? ` (кости ${c.roll.dice.join(' и ')})` : ''}: <b>${esc(OUTCOME_RU[c.roll.outcome])}</b>. Результат уйдёт рассказчику с ближайшим ответом.</div><button class="sj-btn" data-act="chkclear" style="margin-top:6px">Убрать</button></div>`
         : `<div class="sj-ev"><div class="t">${esc(c.label)} (${kindRu(c)}): сложность ${c.dc}, ${esc(CHECK_MODE_RU[c.mode])}</div><div class="sj-sub">${hint(c)}</div><div class="sj-add" style="margin:8px 0 0"><button class="sj-btn sj-pri" data-act="chkroll">${D20_SVG} Бросить куб</button><button class="sj-btn" data-act="chkclear">Убрать</button></div></div>`;
     return `<div class="sj-lbl" style="margin-top:16px">Проверка d20 для персоны</div>${state}
@@ -66,17 +66,17 @@ export function startFateWindow(deps) {
     const f = info.fate;
     const h = f.heat;
     heatNow = h;
-    if (!h && f.mode !== 'intimacy' && !showIntimacy) return '<div class="sj-lbl" style="margin-top:16px">Интим</div><button class="sj-btn" data-act="heatstart">Начать сцену: накал</button>';
+    if (!h && f.mode !== 'intimacy' && !showIntimacy) return '<div class="sj-lbl" style="margin-top:16px">Интим</div><button class="sj-btn" data-act="heatstart">Начать интим: накал</button>';
     const at = HEAT_IDS.indexOf(h?.zone);
     const dial = `<div class="sj-dial" aria-hidden="true"><i style="left:calc(${(Math.max(at, 0) + 0.5) * 20}% - 3px)"></i></div>
       <div class="sj-zones">${HEAT.map((z, i) => `<button class="sj-zone${i === at ? ' on' : ''}" data-heat="${z.id}" title="${esc(z.hint)}"><b>${esc(z.ru)}</b><small>${esc(z.hint)}</small></button>`).join('')}</div>`;
     const npcs = info.cast.filter(p => p.present && !p.persona && !info.knowledge.deaths[p.id]);
     const leads = [{ id: 'story', ru: 'по ходу истории' }, ...npcs.map(n => ({ id: n.id, ru: n.name })), { id: 'turns', ru: 'по очереди' }];
     const notes = (h?.notes ?? []).map(n => `<div class="sj-hn${n.on ? '' : ' off'}"><span>${esc(n.text)}</span><span class="k ${n.kind}">${esc(HEAT_NOTE_RU[n.kind])}</span><button class="sj-st" data-hnote="${esc(n.id)}">${n.on ? 'выкл.' : 'вкл.'}</button><button class="sj-st" data-hnotedel="${esc(n.id)}" aria-label="Убрать">✕</button></div>`).join('');
-    return `<div class="sj-lbl" style="margin-top:16px">Интим: накал сцены</div>
+    return `<div class="sj-lbl" style="margin-top:16px">Интим: накал</div>
       ${dial}
-      <div class="sj-add" style="margin-top:10px"><button class="sj-btn" data-act="heatdown">Ниже</button><button class="sj-btn sj-pri" data-act="heatup">Выше</button><button class="sj-btn" data-act="heatcalm">Покой</button><button class="sj-btn" data-act="heatend">Закончить сцену</button></div>
-      <div class="sj-sub" style="margin:6px 0">Накал двигаете вы. Рассказчик подстраивает темп и подробности под зону и сам вверх не перескакивает. В интимной сцене d20 не бросается.</div>
+      <div class="sj-add" style="margin-top:10px"><button class="sj-btn" data-act="heatdown">Ниже</button><button class="sj-btn sj-pri" data-act="heatup">Выше</button><button class="sj-btn" data-act="heatcalm">Покой</button><button class="sj-btn" data-act="heatend">Закончить интим</button></div>
+      <div class="sj-sub" style="margin:6px 0">Накал двигаете вы. Рассказчик подстраивает темп и подробности под зону и сам вверх не перескакивает. Во время интима d20 не бросается.</div>
       <div class="sj-lbl" style="margin-top:12px">Вид близости</div>
       <div class="sj-add" style="margin:0">${HEAT_ACTS.filter(a => !a.more).map(actChip).join('')}</div>
       <details class="sj-more" data-more${showMore || HEAT_ACTS.some(a => a.more && (h?.acts ?? []).includes(a.id)) ? ' open' : ''}><summary>Ещё</summary><div class="sj-add" style="margin:6px 0 0">${HEAT_ACTS.filter(a => a.more).map(actChip).join('')}</div></details>
@@ -86,9 +86,9 @@ export function startFateWindow(deps) {
       <div class="sj-lbl" style="margin-top:12px">Подсказка на ход</div>
       <div class="sj-add" style="margin:0">${HEAT_NUDGES.map(n => `<button class="sj-chip${h?.nudge === n.id ? ' on' : ''}" data-hnudge="${n.id}" title="Одноразово: уйдёт с ближайшим ответом">${esc(n.ru)}</button>`).join('')}</div>
       <div class="sj-lbl" style="margin-top:12px">Своя запись</div>
-      <div class="sj-add"><input data-hnotetext placeholder="Что учесть: привычка, желание, граница" aria-label="Запись"><select data-hnotekind aria-label="Как долго" style="width:auto"><option value="scene">на всю сцену</option><option value="once">на один ход</option><option value="limit">граница</option></select><button class="sj-btn sj-pri" data-act="hnoteadd">Добавить</button></div>
+      <div class="sj-add"><input data-hnotetext placeholder="Что учесть: привычка, желание, граница" aria-label="Запись"><select data-hnotekind aria-label="Как долго" style="width:auto"><option value="scene">до конца интима</option><option value="once">на один ход</option><option value="limit">граница</option></select><button class="sj-btn sj-pri" data-act="hnoteadd">Добавить</button></div>
       <div class="sj-hnotes">${notes || '<div class="sj-none">Записей нет.</div>'}</div>
-      <div class="sj-sub" style="margin-top:4px">«На всю сцену» остаётся, пока вы не уберёте. «На один ход» уходит рассказчику один раз. «Граница» уходит всегда, пока включена.</div>`;
+      <div class="sj-sub" style="margin-top:4px">«До конца интима» остаётся, пока вы не уберёте. «На один ход» уходит рассказчику один раз. «Граница» уходит всегда, пока включена.</div>`;
   }
 
   function render() {
@@ -101,14 +101,14 @@ export function startFateWindow(deps) {
       const inIntim = info.fate.mode === 'intimacy' || Boolean(info.fate.heat);
       const tabs = [['mode', 'Режим'], ['roll', 'События'], ['int', 'Интим']];
       const body = mTab === 'int' ? intimacyHtml(info)
-        : mTab === 'roll' ? `${eventHtml(info)}${inIntim ? '<div class="sj-sub" style="margin-top:14px">В интимной сцене d20 не бросается.</div>' : checkHtml(info)}`
+        : mTab === 'roll' ? `${eventHtml(info)}${inIntim ? '<div class="sj-sub" style="margin-top:14px">Во время интима d20 не бросается.</div>' : checkHtml(info)}`
           : modeHtml(info);
-      win.innerHTML = `<div class="sj-wh"><h2>d20 жизни</h2><label class="sj-chk sj-tgl sj-fatetgl" title="Рассказчик сам просит бросок d20, когда исход зависит от удачи. В интимной сцене проверки не бросаются."><input type="checkbox" role="switch" data-dicecheck ${diceOn ? 'checked' : ''}><i aria-hidden="true"></i><span>Проверки d20<small>${diceOn ? 'сам просит бросок' : 'выключены'}</small></span></label><button class="sj-btn sj-x" data-act="close" aria-label="Закрыть">×</button></div>
+      win.innerHTML = `<div class="sj-wh"><h2>d20 жизни</h2><label class="sj-chk sj-tgl sj-fatetgl" title="Рассказчик сам просит бросок d20, когда исход зависит от удачи. Во время интима проверки не бросаются."><input type="checkbox" role="switch" data-dicecheck ${diceOn ? 'checked' : ''}><i aria-hidden="true"></i><span>Проверки d20<small>${diceOn ? 'сам просит бросок' : 'выключены'}</small></span></label><button class="sj-btn sj-x" data-act="close" aria-label="Закрыть">×</button></div>
         <div class="sj-fmob"><div class="sj-seg2" role="tablist">${tabs.map(([id, ru]) => `<button data-ftab="${id}" role="tab" aria-pressed="${mTab === id}">${ru}</button>`).join('')}</div>${body}${tell}</div>`;
       return;
     }
-    win.innerHTML = `<div class="sj-wh"><h2>d20 жизни</h2><span class="sj-sub">режим, события, броски, интим</span><label class="sj-chk sj-tgl sj-fatetgl" title="Рассказчик сам просит бросок d20 (уворот, обман, скрытность), когда исход зависит от удачи. В интимной сцене проверки не бросаются в любом случае."><input type="checkbox" role="switch" data-dicecheck ${diceOn ? 'checked' : ''}><i aria-hidden="true"></i><span>Случайные проверки d20<small>${diceOn ? 'рассказчик просит бросок сам' : 'выключены'}</small></span></label><button class="sj-btn sj-x" data-act="close" aria-label="Закрыть">×</button></div>
-      <div style="padding:12px 18px 16px">${modeHtml(info)}${eventHtml(info)}${info.fate.mode === 'intimacy' || info.fate.heat ? '<div class="sj-sub" style="margin-top:14px">В интимной сцене d20 не бросается.</div>' : checkHtml(info)}${intimacyHtml(info)}${tell}</div>`;
+    win.innerHTML = `<div class="sj-wh"><h2>d20 жизни</h2><span class="sj-sub">режим, события, броски, интим</span><label class="sj-chk sj-tgl sj-fatetgl" title="Рассказчик сам просит бросок d20 (уворот, обман, скрытность), когда исход зависит от удачи. Во время интима проверки не бросаются в любом случае."><input type="checkbox" role="switch" data-dicecheck ${diceOn ? 'checked' : ''}><i aria-hidden="true"></i><span>Случайные проверки d20<small>${diceOn ? 'рассказчик просит бросок сам' : 'выключены'}</small></span></label><button class="sj-btn sj-x" data-act="close" aria-label="Закрыть">×</button></div>
+      <div style="padding:12px 18px 16px">${modeHtml(info)}${eventHtml(info)}${info.fate.mode === 'intimacy' || info.fate.heat ? '<div class="sj-sub" style="margin-top:14px">Во время интима d20 не бросается.</div>' : checkHtml(info)}${intimacyHtml(info)}${tell}</div>`;
   }
 
   const onClick = event => {

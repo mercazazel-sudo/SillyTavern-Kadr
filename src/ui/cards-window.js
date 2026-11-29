@@ -33,8 +33,8 @@ export function startCardsWindow(deps) {
 
   const SKULL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.500c-4.600 0-8 3.200-8 7.600 0 2.600 1.200 4.400 2.800 5.500V19c0 .8.600 1.400 1.400 1.400h1.200V18h1.200v2.400h2.800V18h1.200v2.400h1.200c.8 0 1.400-.6 1.400-1.400v-3.400c1.600-1.100 2.800-2.900 2.800-5.500 0-4.400-3.400-7.600-8-7.600z" fill="currentColor"/><circle cx="8.700" cy="11.200" r="2" fill="#000"/><circle cx="15.300" cy="11.200" r="2" fill="#000"/><path d="M12 13.600l-1.100 2.300h2.200z" fill="#000"/></svg>';
   const lowName = s => String(s ?? '').trim().toLowerCase().replace(/ё/g, 'е');
-  /** Человек из реестра чата, которому принадлежит карточка: по составу сцены, по имени или по псевдониму. */
-  const personOf = (c, info = shared.scene?.get()) => {      // info можно передать готовый: get() собирает всё состояние сцены, в цикле по десяткам карточек это зависание
+  /** Человек из реестра чата, которому принадлежит карточка: по составу кадра, по имени или по псевдониму. */
+  const personOf = (c, info = shared.scene?.get()) => {      // info можно передать готовый: get() собирает всё состояние Кадра, в цикле по десяткам карточек это зависание
     if (!info?.hasChat) return null;
     if (c.person) return info.people.find(p => p.id === c.person.id) ?? c.person;
     const names = [c.name, ...(c.aliases ?? [])].map(lowName);

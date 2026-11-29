@@ -197,11 +197,11 @@ export function normalizeRelations(raw) {
   return { people, lines, shared, triangles, headcanons, log: log.slice(-LIMITS.log), seen };
 }
 
-/** Имя человека: сперва участники сцены, потом реестр отношений. */
+/** Имя человека: сперва состав кадра, потом реестр отношений. */
 export function nameOf(id, cast, rel) {
   return cast.find(p => p.id === id)?.name ?? rel.people.find(p => p.id === id)?.name ?? '';
 }
-/** Все известные люди: участники сцены и реестр отношений, без повторов по id. */
+/** Все известные люди: состав кадра и реестр отношений, без повторов по id. */
 export function allPeople(cast, rel) {
   const out = cast.map(p => ({ id: p.id, name: p.name, persona: p.persona, present: p.present, aliases: rel.people.find(x => x.id === p.id)?.aliases ?? [] }));
   for (const p of rel.people) if (!out.some(x => x.id === p.id)) out.push({ id: p.id, name: p.name, persona: false, present: false, aliases: p.aliases ?? [] });

@@ -24,7 +24,7 @@ test('напряжение по тем же словам растёт отдел
   const t = detectTension('Над лагерем раздались крики и поднялась паника.');
   assert.ok(t?.kind === 'up' && t.level >= 3);                                // шкала напряжения показывает «тревожно»
   assert.equal(detectCombat('Над лагерем раздались крики и поднялась паника.'), false);
-  // режим сцены: высокое напряжение само по себе боя не даёт, боевое действие даёт
+  // режим: высокое напряжение само по себе боя не даёт, боевое действие даёт
   assert.equal(detectAutoMode({ text: 'Крики.', level: 4, combat: false, mode: 'camp', auto: true, place: 'Лагерь' }), null);
   const r = detectAutoMode({ text: 'Гоблины напали.', level: 4, combat: true, mode: 'camp', auto: false, place: 'Лагерь гоблинов' });
   assert.equal(r.mode, 'fight'); assert.equal(r.auto, true); assert.deepEqual(r.back, { mode: 'camp', auto: false });   // прежний режим запомнен

@@ -1,6 +1,6 @@
 /**
- * Строка сцены: тонкая скруглённая полоса над рамкой поля ввода, на том же месте в #form_sheld,
- * где Таверна показывает плашки сцены (прямой потомок #form_sheld перед #send_form). Клик открывает окно «Обстановка».
+ * Строка Кадра: тонкая скруглённая полоса над рамкой поля ввода, на том же месте в #form_sheld,
+ * где Таверна показывает свои плашки (прямой потомок #form_sheld перед #send_form). Клик открывает окно «Обстановка».
  */
 import { report } from '../guard.js';
 import { esc, waitFor } from './dom.js';
@@ -82,7 +82,7 @@ export async function startStrip(deps) {
     const restPending = Boolean(info.fate?.event && info.fate.event.kind === 'nudge' && !info.fate.event.sent && info.fate.event.label === 'Привал');
     const camp = `<span class="sj-camp${restPending ? ' on' : ''}" role="button" tabindex="0" data-camp="1" aria-label="Привал" title="${restPending ? 'Привал предложен: уйдёт рассказчику с ближайшим ответом' : 'Привал: рассказчик намекнёт, что компаньоны сами предлагают передохнуть (один раз). Персону не принуждают.'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 21l14.400-3.800M4.800 17.400l14.400 3.800" stroke="#7a5a44" stroke-width="2.200" stroke-linecap="round" fill="none"/><path d="M12 2.2c.8 3.300-1.800 4.800-3 6.900C8 10.600 7 12 7 14.200c0 2.900 2.200 5 5 5s5-2.100 5-5c0-2.600-1.500-4.200-2.600-5.800-.4 1.100-1 1.800-1.800 2.200.4-3.200-.1-6.200-.6-8.400z" fill="#f5a23c"/><path d="M12 8.800c.4 2.100-2.500 3.500-2.500 5.700 0 1.700 1.100 2.900 2.500 2.900s2.500-1.200 2.500-2.900c0-1.800-1.400-2.700-2.500-5.700z" fill="#fcd55e"/><path d="M12 12.800c.3 1-1.100 1.800-1.100 2.900 0 .8.5 1.300 1.100 1.300s1.100-.5 1.100-1.300c0-1-.8-1.500-1.100-2.900z" fill="#fff3d4"/></svg></span>`;
     const intimate = info.fate?.mode === 'intimacy' || Boolean(info.fate?.heat);
-    const chk = intimate ? null : info.fate?.check;               // в интимной сцене d20 не показывается
+    const chk = intimate ? null : info.fate?.check;               // во время интима d20 не показывается
     const OUT = { dodge: ['уворот', 'ok'], 'crit-dodge': ['идеальный уворот', 'ok'], hit: ['ранен', 'bad'], 'crit-hit': ['тяжело ранен', 'bad'], success: ['удалось', 'ok'], 'crit-success': ['блестяще', 'ok'], fail: ['не удалось', 'bad'], 'crit-fail': ['провал', 'bad'] };
     const dice = chk && !chk.roll ? `<span class="sj-dice" role="button" tabindex="0" data-dice="1" title="${chk.kind === 'skill' ? `Бросить d20: меньше ${chk.dc} значит не вышло, не меньше значит удалось. ${esc(chk.label)}` : `Бросить d20: меньше ${chk.dc} значит ранят, не меньше значит увернулись; 1 это тяжёлая рана. ${esc(chk.label)}`}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5z"/><path d="M12 7.2l4.6 8H7.4z"/><path d="M12 2.5v4.7M20.2 7.25L12 7.2M3.8 7.25L12 7.2M20.2 7.25l-3.6 7.95M3.8 7.25l3.6 7.95M20.2 16.75l-3.6-1.55M3.8 16.75l3.6-1.55M12 21.5l4.6-6.3M12 21.5l-4.6-6.3"/></svg><b>${chk.dc}</b>${chk.mode === 'advantage' ? '<i title="преимущество">▲</i>' : chk.mode === 'disadvantage' ? '<i title="помеха">▼</i>' : ''}<span>бросить куб</span></span>`
       : chk?.roll ? `<span class="sj-dres ${OUT[chk.roll.outcome][1]}" title="${esc(chk.label)}: сложность ${chk.dc}, выпало ${chk.roll.roll}${chk.roll.dice.length > 1 ? ` (${chk.roll.dice.join(', ')})` : ''}">${D20_SVG} ${chk.roll.roll} · ${OUT[chk.roll.outcome][0]}</span>` : '';

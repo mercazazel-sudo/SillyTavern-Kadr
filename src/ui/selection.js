@@ -1,5 +1,5 @@
 /**
- * Выделение текста в чате: над выделенным фрагментом ответа появляется плашка «В журнал» и «В тайны».
+ * Выделение текста в чате: под выделенным фрагментом ответа появляется плашка «В журнал» и «В тайны».
  *  - «В журнал» добавляет фрагмент записью в выбранный идущий квест (по умолчанию отслеживаемый);
  *  - «В тайны» заводит из фрагмента событие-тайну; знают его те, кто сейчас в кадре (персона и сам рассказчик не в счёт).
  * Работает только по тексту сообщений чата (.mes_text), ничего не меняя в самом сообщении.
@@ -37,7 +37,10 @@ export function startSelection(deps) {
       bar.hidden = false;
       const w = bar.offsetWidth || 320;
       bar.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, rect.left + rect.width / 2 - w / 2))}px`;
-      bar.style.top = `${Math.max(8, rect.top - 44)}px`;
+      // под выделением: сверху это место занимают всплывающие меню браузера; у нижнего края экрана плашка встаёт над текстом
+      const h = bar.offsetHeight || 36;
+      const below = rect.bottom + 10;
+      bar.style.top = `${below + h <= window.innerHeight - 8 ? below : Math.max(8, rect.top - h - 8)}px`;
     } catch (error) { report('выделение текста', error); hide(); }
   }
   const onUp = () => setTimeout(show, 10);

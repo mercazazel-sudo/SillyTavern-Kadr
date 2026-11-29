@@ -1,4 +1,4 @@
-/** Тексты сцены: подпись даты и блок для рассказчика. Чистая логика. */
+/** Тексты Кадра: подпись даты и блок для рассказчика. Чистая логика. */
 import { RULE as RELATION_RULE } from './relations.js';
 import { RULE as KNOWLEDGE_RULE } from './secrets.js';
 import { FATE_RULE } from './fate.js';

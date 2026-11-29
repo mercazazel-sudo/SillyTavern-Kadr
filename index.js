@@ -26,10 +26,10 @@ import { startRequestWatch } from './src/request-watch.js';
 import { setTheme } from './src/ui/theme.js';
 import { startSetupWindow } from './src/ui/setup-window.js';
 
-/** Порядок важен: окна и строка читают сервис сцены. */
+/** Порядок важен: окна и строка читают сервис обстановки. */
 const MODULES = [
   { name: 'наблюдатель за запросами к моделям', start: deps => startRequestWatch(deps) },
-  { name: 'сцена (время, место, блок рассказчику)', start: deps => startScene(deps) },
+  { name: 'обстановка (время, место, блок рассказчику)', start: deps => startScene(deps) },
   { name: 'окно «Обстановка»', start: deps => startSceneWindow(deps) },
   { name: 'окно «Секретное письмо»', start: deps => startLetterWindow(deps) },
   { name: 'окно «Календарь»', start: deps => startCalendarWindow(deps) },
@@ -41,7 +41,7 @@ const MODULES = [
   { name: 'секреты лорбуков (служба)', on: FEATURES.secrets, start: async deps => (await import('./src/secrets-service.js')).startSecrets(deps) },
   { name: 'записи лорбука у мест (служба)', start: deps => startPlaceLore(deps) },
   { name: 'разбор лорбука (служба)', start: deps => startTriage(deps) },
-  { name: 'строка сцены', start: deps => startStrip(deps) },
+  { name: 'строка Кадра', start: deps => startStrip(deps) },
   { name: 'окно «Тайны»', on: FEATURES.secrets, start: async deps => (await import('./src/ui/secrets-window.js')).startSecretsWindow(deps) },
   { name: 'окно «d20 жизни»', on: FEATURES.fate, start: async deps => (await import('./src/ui/fate-window.js')).startFateWindow(deps) },
   { name: 'окно «Анкеты»', start: deps => startCardsWindow(deps) },

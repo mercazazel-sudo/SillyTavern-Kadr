@@ -64,7 +64,7 @@ test('сопоставление карточки с человеком и уп�
   assert.equal(mentionedIn(l.cards[1], 'Тихо.'), false);
 });
 
-test('правила «когда слать»: всегда, выход на сцену, пара, бой, близость, ключи, никогда', () => {
+test('правила «когда слать»: всегда, появление в кадре, пара, бой, близость, ключи, никогда', () => {
   const l = lib();
   const base = { people, recentText: 'Астарион смотрит на Гейла.', chatLength: 20, entered: { c2: 18 } };
   const kinds = sel => sel.flatMap(p => p.sections.map(s => s.section.kind));
@@ -72,7 +72,7 @@ test('правила «когда слать»: всегда, выход на с
   assert.deepEqual(r.map(p => p.card.id), ['a']);                         // Лаэзель не в кадре и не названа
   assert.deepEqual(kinds(r), ['basic', 'visual', 'character']);           // база всегда, внешность и характер при выходе (вышел недавно)
   r = selectSections(l, ['a'], { ...base, entered: { c2: 2 } });
-  assert.deepEqual(kinds(r), ['basic']);                                  // давно на сцене: выход на сцену не шлётся
+  assert.deepEqual(kinds(r), ['basic']);                                  // давно в кадре: появление в кадре не шлётся
   r = selectSections(l, ['a'], { ...base, entered: { c2: 2 }, mode: 'intimacy' });
   assert.ok(kinds(r).includes('nsfw'));
   r = selectSections(l, ['a'], { ...base, entered: { c2: 2 }, recentText: 'Астарион вспомнил Каскадия.' });

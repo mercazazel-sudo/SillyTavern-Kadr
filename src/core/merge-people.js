@@ -32,7 +32,7 @@ export function mergePeople(state, keepId, dropId) {
   }
   state.relations.people = reg.filter(p => p.id !== dropId);
 
-  // состав сцены
+  // состав кадра
   const dropCast = state.cast.find(p => p.id === dropId);
   const keepCast = state.cast.find(p => p.id === keepId);
   if (dropCast && !keepCast) { dropCast.id = keepId; dropCast.name = keepName; }

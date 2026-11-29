@@ -83,14 +83,14 @@ export function startRelationsWindow(deps) {
       ? `<div class="sj-import"><div class="sj-sub">У Кулис в этом чате линий: ${plan.lines.length}${plan.freshLines !== plan.lines.length ? `, новых: ${plan.freshLines}` : ''}.</div>${plan.freshLines || plan.freshHeadcanons ? `<div class="sj-sub">${plan.freshHeadcanons ? `Хедканонов к переносу: ${plan.freshHeadcanons}.` : ''}</div><button class="sj-btn sj-pri" data-act="import">Перенести из Кулис</button>` : ''}</div>` : '';
     const more = hiddenN ? `<button class="sj-btn" data-act="showall" style="width:100%;margin-top:6px">Показать остальных (${hiddenN})</button>` : '';
     return `${rows || '<div class="sj-none">Участников нет.</div>'}${more}
-      <div class="sj-add" style="margin-top:8px"><input id="sj-newperson" placeholder="Человек вне сцены…" aria-label="Новый человек"><button class="sj-btn" data-act="addperson">+</button></div>
+      <div class="sj-add" style="margin-top:8px"><input id="sj-newperson" placeholder="Человек вне кадра…" aria-label="Новый человек"><button class="sj-btn" data-act="addperson">+</button></div>
       ${kulisy}${importNote ? `<div class="sj-sub" style="margin-top:6px">${esc(importNote)}</div>` : ''}`;
   }
 
   function logHtml(info) {
     const entries = [...info.relations.log].reverse().slice(0, 14);
     if (!entries.length) return '';
-    const rows = entries.map(e => `<li><span class="t"><small>ответ ${e.at + 1}</small> ${esc(e.label || (e.kind === 'rel' ? 'сдвиг шкалы' : 'состав сцены'))}</span><button class="sj-st" data-undo="${esc(e.id)}" title="Вернуть как было">отменить</button></li>`).join('');
+    const rows = entries.map(e => `<li><span class="t"><small>ответ ${e.at + 1}</small> ${esc(e.label || (e.kind === 'rel' ? 'сдвиг шкалы' : 'состав кадра'))}</span><button class="sj-st" data-undo="${esc(e.id)}" title="Вернуть как было">отменить</button></li>`).join('');
     // блок .sj-tell оболочка окна превращает в раскрывающийся: закрыт по умолчанию, раскрывается стрелочкой
     return `<div class="sj-tell"><div class="sj-lbl">Что изменилось само · ${entries.length}</div><div class="sj-sub" style="margin-bottom:4px">Архивариус применил это по тексту ответов. Если свайпнуть, исправить или удалить ответ, его изменения снимутся сами.</div><ul class="sj-rl">${rows}</ul></div>`;
   }
@@ -177,7 +177,7 @@ export function startRelationsWindow(deps) {
       <div>${lines.map(l => lineMobile(info, l)).join('') || '<div class="sj-none">Линий нет.</div>'}</div>
       ${options ? `<div class="sj-add"><select id="sj-newline" aria-label="Новая линия">${options}</select><button class="sj-btn sj-pri" data-act="addline">${dir === 'out' ? 'Добавить линию' : 'Добавить, что к нему'}</button></div>` : ''}
       ${person ? `<details class="sj-mdet"${detOpen ? ' open' : ''}><summary>Хедканоны · треугольники · что изменилось само</summary>${headcanonsHtml(info, person)}${trianglesHtml(info)}${logHtml(info)}
-        <div class="sj-lbl" style="margin-top:12px">Человек вне сцены</div><div class="sj-add"><input id="sj-newperson" placeholder="Имя" aria-label="Новый человек"><button class="sj-btn" data-act="addperson">+</button></div>${kulisy}${importNote ? `<div class="sj-sub" style="margin-top:6px">${esc(importNote)}</div>` : ''}</details>
+        <div class="sj-lbl" style="margin-top:12px">Человек вне кадра</div><div class="sj-add"><input id="sj-newperson" placeholder="Имя" aria-label="Новый человек"><button class="sj-btn" data-act="addperson">+</button></div>${kulisy}${importNote ? `<div class="sj-sub" style="margin-top:6px">${esc(importNote)}</div>` : ''}</details>
       <div class="sj-tell"><div class="sj-lbl">${settings.enabled && settings.sendRelations ? 'Уйдёт рассказчику' : 'Не отправляется (выключено в настройках)'}</div>${info.relationLines.length ? `<pre>${esc(info.relationLines.join('\n'))}</pre>` : '<div class="sj-sub">Сейчас ничего: нужны линии между теми, кто в кадре.</div>'}</div>` : ''}</div>`;
   }
 
@@ -231,7 +231,7 @@ export function startRelationsWindow(deps) {
     if (act === 'addtri') { if (!scene().addTriangle(q('#sj-t-c').value, q('#sj-t-a').value, q('#sj-t-b').value)) q('#sj-t-b').classList.add('sj-bad'); return; }
     if (act === 'import') {
       const r = scene().importRelationsFromKulisy();
-      importNote = r.ok ? `Перенесено линий: ${r.lines}${r.skipped ? `, уже были: ${r.skipped}` : ''}; хедканонов: ${r.headcanons}. С участниками сцены сопоставлено людей: ${r.mapped}.` : 'Кулисы не найдены.';
+      importNote = r.ok ? `Перенесено линий: ${r.lines}${r.skipped ? `, уже были: ${r.skipped}` : ''}; хедканонов: ${r.headcanons}. С составом кадра сопоставлено людей: ${r.mapped}.` : 'Кулисы не найдены.';
       render();
     }
   };

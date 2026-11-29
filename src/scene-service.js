@@ -1,5 +1,5 @@
 /**
- * Сервис сцены: связывает чистую логику ядра с Таверной.
+ * Сервис обстановки: связывает чистую логику ядра с Таверной.
  * Хранит состояние в chat_metadata, слушает события чата, ставит блок для рассказчика.
  * Окна только читают get() и вызывают действия; сами в Таверну не лезут.
  */
@@ -68,7 +68,7 @@ export function startScene(deps) {
     ] : [];
     const placeLib = normalizePlaceLib(settings.places);
     const placeLinks = normalizeLinks(settings.placeLinks);
-    // карточка текущего места плюс привязанные к местам записи лорбука, сработавшие по месту сцены (тексты читает служба placelore)
+    // карточка текущего места плюс привязанные к местам записи лорбука, сработавшие по текущему месту (тексты читает служба placelore)
     const placeLines = settings.sendPlaces !== false ? [...buildPlaceLines(placeLib, state.map), ...placeLoreLines(placeLinks, allNodes(placeLib, state.map), state.map, (b, e) => deps.shared.placeLore?.textOf(b, e))] : [];
     const block = buildSceneBlock({ state, time, layers, sendHolidays: settings.sendHolidays, weather: settings.sendWeather ? weather : null, tension: settings.sendTension ? tension : null, castLines, questLines, relationLines, knowledgeLines, fateLines, inventoryLines, placeLines, shortRules: settings.shortRules !== false });
     return { hasChat: true, state, time, today, layers, date, weather, tension, letter: state.letter, cast: state.cast, bodies: state.bodies, quests: state.quests, questLines, relations: state.relations, relationLines, knowledge: state.knowledge, knowledgeLines, fate: state.fate, fateLines, inventory: state.inventory, outfits: state.outfits ?? {}, inventoryLines, personaMismatch: personaMismatch({ cast: state.cast, relations: state.relations }), map: state.map, placeLib, placeNodes: allNodes(placeLib, state.map), placeCard: state.map.current ? cardOf(placeLib, state.map, state.map.current) : null, placeLines, placeLinks, people: allPeople(state.cast, state.relations), tavernPersona: String(ctx().name1 ?? '').trim(), block, calendar: CALENDARS[state.calendar], initialized: Boolean(ctx().chatMetadata[STATE_KEY]) };
@@ -261,7 +261,7 @@ export function startScene(deps) {
     if (title !== undefined && clipText(title, 120)) q.title = clipText(title, 120);
     if (goal !== undefined) q.goal = clipText(goal, 400);
   });
-  /** Отслеживаемый квест виден в строке сцены; он один, и только идущий. */
+  /** Отслеживаемый квест виден в строке Кадра; он один, и только идущий. */
   const toggleTrack = id => mutate(state => {
     const q = state.quests.find(x => x.id === id);
     if (!q || !isOpenStatus(q.status)) return;
@@ -347,7 +347,7 @@ export function startScene(deps) {
     return withLine(id, l => { if (l.factors.length < 20) l.factors.push({ scaleId, direction: direction === 'down' ? 'down' : 'up', text: t }); });
   };
   const removeFactor = (id, index) => withLine(id, l => { l.factors.splice(Number(index), 1); });
-  /** Человек вне сцены (для линий к тем, кого нет в списке участников). */
+  /** Человек вне кадра (для линий к тем, кого нет в списке участников). */
   const addPerson = name => {
     const text = clipText(name, 80);
     const info = get();
@@ -534,7 +534,7 @@ export function startScene(deps) {
     else if (f.mode === 'intimacy') { f.mode = f.back ? f.back.mode : ''; f.auto = f.back ? f.back.auto : false; f.back = null; }   // накал снят: возвращается прежний режим
   });
   const endIntimacy = () => setHeat({ clear: true });
-  /** Своя запись к сцене: kind 'scene' (вся сцена), 'once' (один ход) или 'limit' (граница, уходит всегда). */
+  /** Своя запись к интиму: kind 'scene' (до конца интима), 'once' (один ход) или 'limit' (граница, уходит всегда). */
   const addHeatNote = (text, kind = 'scene') => withFate(f => {
     const clean = clipText(text, 200);
     if (!clean) return;
@@ -571,7 +571,7 @@ export function startScene(deps) {
     });
     return made;
   };
-  /** Кто-то пришёл в сцену или ушёл. Человек из реестра отношений при приходе становится участником с тем же id (линии не теряются). */
+  /** Кто-то пришёл в кадр или ушёл. Человек из реестра отношений при приходе становится участником с тем же id (линии не теряются). */
   const applyCastChange = ({ personId, present, at, label = '' }) => {
     if (!get().hasChat) return '';
     let made = '';
@@ -597,7 +597,7 @@ export function startScene(deps) {
 
   /**
    * Подтягивает в «Отношения» всех основных героев из анкет этого чата: каждый основной, кого ещё нет среди людей (ни по имени,
-   * ни по псевдониму, ни по другому алфавиту), заносится в реестр людей. В сцену и в журнал изменений они не попадают:
+   * ни по псевдониму, ни по другому алфавиту), заносится в реестр людей. В кадр и в журнал изменений они не попадают:
    * это просто список, между которыми можно вести линии. Повторный вызов ничего не меняет. Возвращает число добавленных.
    */
   const syncMainPeople = () => {
@@ -744,7 +744,7 @@ export function startScene(deps) {
   };
   const attachCard = id => attachCards([id]) > 0;
   const detachCard = id => mutate(state => { state.cards.ids = state.cards.ids.filter(x => x !== id); });
-  /** Кто вышел на сцену (add: запомнить номер сообщения) и кто ушёл (remove): от этого зависит правило «при выходе на сцену». */
+  /** Кто появился в кадре (add: запомнить номер сообщения) и кто ушёл (remove): от этого зависит правило «при появлении в кадре». */
   const updateEntered = ({ add = [], remove = [], at = 0 }) => mutate(state => {
     for (const id of add) state.cards.entered[id] = at;
     for (const id of remove) delete state.cards.entered[id];
@@ -1051,7 +1051,7 @@ export function startScene(deps) {
     if (id && !(state.map.seen ?? []).includes(id)) state.map.seen = [...(state.map.seen ?? []), id];      // где побывали, отмечается само
     if (id) { const nodes = allNodes(normalizePlaceLib(settings.places), state.map); const p = pathOf(nodes, id); if (p) state.place = p; }
   });
-  /** Изменение места от Архивариуса: сцена, новое место, находки, перемены. С записью в журнал для отмены. */
+  /** Изменение места от Архивариуса: текущее место, новое место, находки, перемены. С записью в журнал для отмены. */
   const applyPlaceChange = ({ current, traits = [], notes = [], label = '', at }) => {
     if (!get().hasChat) return '';
     let made = '';
@@ -1348,7 +1348,7 @@ export function startScene(deps) {
       const key = `${ctx().chatId}|warn|${normName(name)}`;
       if (m && !personaSeen.has(key)) {
         personaSeen.add(key);
-        try { globalThis.toastr?.warning(`В Таверне сейчас персона «${m.tavern}», а в этом чате привязана «${m.bound}». Архивариус на паузе, пока вы не выберете: значок ⚠ в строке сцены.`, 'Кадр', { timeOut: 0, extendedTimeOut: 0, closeButton: true }); } catch { /* уведомления нет */ }
+        try { globalThis.toastr?.warning(`В Таверне сейчас персона «${m.tavern}», а в этом чате привязана «${m.bound}». Архивариус на паузе, пока вы не выберете: значок ⚠ в строке Кадра.`, 'Кадр', { timeOut: 0, extendedTimeOut: 0, closeButton: true }); } catch { /* уведомления нет */ }
         notify();
       }
       return false;
@@ -1405,7 +1405,7 @@ export function startScene(deps) {
   // ---------- проверка кубом для персоны ----------
   /** Назначить проверку вручную (или из строки рассказчика): сложность 1..20, режим обычный, с преимуществом или с помехой. */
   const assignCheck = ({ label = '', dc = 12, mode = 'normal', kind = 'dodge' } = {}) => withFate((f, state) => {
-    if (intimateNow(state)) return;                 // в интимной сцене d20 не бросается
+    if (intimateNow(state)) return;                 // во время интима d20 не бросается
     const k = CHECK_KINDS.includes(kind) ? kind : 'dodge';
     f.check = { id: newId('q'), kind: k, label: clipText(label, 80) || (k === 'skill' ? 'попытка' : 'атака'), dc: Math.min(Math.max(Math.trunc(Number(dc)) || 12, 1), 20), mode: CHECK_MODES.includes(mode) ? mode : 'normal', at: Math.max(0, chatLength() - 1), roll: null };
   });
@@ -1463,7 +1463,7 @@ export function startScene(deps) {
       if (plan.tension) { addEvent(state, { type: 'tension', at, level: plan.tension.level, source: 'manual' }); applied.push('напряжение'); }
       if (!state.cast.length && plan.castFull?.length) {
         state.cast = plan.castFull.map(person => ({ id: newId('c'), name: person.name.slice(0, 60), persona: person.persona, present: true }));
-        applied.push(`участники сцены (${state.cast.length})`);
+        applied.push(`состав кадра (${state.cast.length})`);
       }
     });
     return { ok: true, applied, warnings: plan.warnings, quests: plan.quests.length };
@@ -1553,7 +1553,7 @@ export function startScene(deps) {
       if (chk && settings.fate?.diceCheck !== false && !intimateNow(state)) { state.fate.check = { id: newId('q'), ...chk, at: index, roll: null }; changed = true; }
       else if (state.fate.check && (state.fate.check.at !== index || intimateNow(state))) { state.fate.check = null; changed = true; }
       else if (state.fate.check && state.fate.check.at === index && !chk) { state.fate.check = null; changed = true; }
-      // режим сцены включается сам: Бой по напряжению, Лагерь, Остановка, Путь по месту и словам рассказа; ручной режим не трогается
+      // режим включается сам: Бой по напряжению, Лагерь, Остановка, Путь по месту и словам рассказа; ручной режим не трогается
       if (settings.fate?.autoMode !== false) {
         const level = settings.tension ? resolveTension(state, index + 1, { decayEvery: settings.tensionDecay }).level : 0;
         const r = (state.fate.set === 'daily' ? detectDailyMode : detectAutoMode)({ text: storyText(message.mes), place: state.place, level, combat: detectCombat(storyText(message.mes)), mode: state.fate.mode, auto: state.fate.auto, back: state.fate.back });
