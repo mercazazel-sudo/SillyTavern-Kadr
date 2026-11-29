@@ -284,6 +284,8 @@ export function startCards(deps) {
   // (настройка «cardsOnlyBound», по умолчанию включена). Остальные книги из папки миров не просматриваются и не импортируются.
   let boundNow = [];
   async function refreshBound() {
+    const asked = `${ctx().chatId ?? ''}`;
+    const stale = () => `${ctx().chatId ?? ''}` !== asked;      // пока собирали, чат сменили: список прежнего не подставляем
     try {
       const c = ctx();
       const out = new Set();
@@ -312,8 +314,8 @@ export function startCards(deps) {
         }
         if (ok) add(personaBook);
       }
-      boundNow = [...out];
-    } catch { boundNow = []; }
+      if (!stale()) boundNow = [...out];
+    } catch { if (!stale()) boundNow = []; }
     return boundNow;
   }
   const allBookNames = () => { try { return ctx().getWorldInfoNames?.() ?? []; } catch { return []; } };
@@ -601,7 +603,7 @@ export function startCards(deps) {
     refreshPrompt();
   });
   on('MESSAGE_SENT', () => refreshPrompt());
-  on('CHAT_CHANGED', () => { refreshBound().then(() => changed()); });
+  on('CHAT_CHANGED', () => { boundNow = []; refreshBound().then(() => changed()); });   // до готовности нового списка чужой не показываем
   let lastPersonaName = '';
   const unsubscribeScene = scene()?.subscribe(() => {
     const name = String(ctx().name1 ?? '');

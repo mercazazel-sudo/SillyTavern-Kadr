@@ -12,6 +12,13 @@ const clipProse = (v, n) => String(v ?? '').replace(/\r\n?/g, '\n').replace(/[ \
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 const list = (v, max, len) => [...new Set((Array.isArray(v) ? v : []).map(x => clip(x, len)).filter(Boolean))].slice(0, max);
 
+// поля, за которыми следит импорт из файла: что взято из него и с тех пор не тронуто, можно обновить
+const TRACKED = ['aliases', 'traits', 'description', 'type', 'danger', 'parentId'];
+const sign = value => { const t = JSON.stringify(value ?? ''); let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+const importMemory = raw => {
+  const out = Object.fromEntries(TRACKED.filter(f => typeof raw?.[f] === 'string').map(f => [f, raw[f].slice(0, 16)]));
+  return Object.keys(out).length ? { imported: out } : {};
+};
 function normNodes(raw, { chat = false } = {}) {
   const out = [], ids = new Set();
   for (const n of Array.isArray(raw) ? raw : []) {
@@ -23,6 +30,7 @@ function normNodes(raw, { chat = false } = {}) {
       aliases: list(n.aliases, LIMITS.aliases, LIMITS.name), description: clipProse(n.description, LIMITS.description), traits: list(n.traits, LIMITS.traits, LIMITS.text), notes: list(n.notes, LIMITS.notes, LIMITS.text),
       type: clip(n.type, 40), danger: n.danger === true,
       image: typeof n.image === 'string' && /^[\w\-./%:~@ ]{1,300}$/.test(n.image) ? n.image : '',
+      ...importMemory(n.imported),
     });
   }
   return out;
@@ -179,7 +187,7 @@ export function mergePlaceFile(lib, file) {
     if (have) idMap.set(f.id, have.id);
     else { idMap.set(f.id, clip(f.id, 64)); fresh.add(f.id); }
   }
-  let added = 0, updated = 0, same = 0, imagesSkipped = 0;
+  let added = 0, updated = 0, same = 0, kept = 0, imagesSkipped = 0;
   for (const f of incoming) {
     const kind = f.kind === 'folder' ? 'folder' : 'place';
     const id = idMap.get(f.id);
@@ -193,22 +201,98 @@ export function mergePlaceFile(lib, file) {
     if (fresh.has(f.id)) {
       nodes.push({ id, name: clip(f.name, LIMITS.name), kind, parentId, notes: [], image: kind === 'folder' ? '' : image, ...(kind === 'folder' ? { aliases: [], traits: [], description: '', type: '', danger: false } : next) });
       added += 1;
+      if (kind !== 'folder') {
+        const node = nodes[nodes.length - 1];
+        node.imported = Object.fromEntries(TRACKED.filter(field => (field === 'danger' ? typeof f.danger === 'boolean' : String(node[field] ?? '').length > 0)).map(field => [field, sign(node[field])]));
+      }
       continue;
     }
     const have = nodes.find(n => n.id === id);
     if (kind === 'folder') { same += 1; continue; }
     const before = JSON.stringify([have.aliases, have.traits, have.description, have.type ?? '', have.danger === true, have.parentId, have.image]);
-    // пустое в файле не стирает заполненное; «опасно» меняется, только если в файле это сказано явно
-    Object.assign(have, Object.fromEntries(Object.entries(next).filter(([field, value]) => (field === 'danger' ? typeof f.danger === 'boolean' : value.length > 0))));
-    if (parentId) have.parentId = parentId;
+    // Пустое в файле не стирает заполненное. Поле обновляется, если оно пустое или с прошлого импорта его не трогали;
+    // поправленное руками (и всё, про что неизвестно, откуда оно) остаётся.
+    const offered = { ...next, parentId };
+    const memory = { ...(have.imported ?? {}) };
+    let mine = false;
+    for (const field of TRACKED) {
+      const value = offered[field];
+      if (!(field === 'danger' ? typeof f.danger === 'boolean' : value.length > 0)) continue;
+      const now = field === 'danger' ? have.danger === true : have[field] ?? '';
+      const empty = field === 'danger' ? now === false && memory.danger === undefined : now.length === 0;
+      if (empty || memory[field] === sign(now) || sign(now) === sign(value)) { have[field] = value; memory[field] = sign(value); }
+      else mine = true;
+    }
+    if (Object.keys(memory).length) have.imported = memory;
+    if (mine) kept += 1;
     if (image && !have.image) have.image = image;              // свою картинку не затираем, пустое место получает картинку из файла
     if (JSON.stringify([have.aliases, have.traits, have.description, have.type ?? '', have.danger === true, have.parentId, have.image]) === before) same += 1; else updated += 1;
   }
   const links = (Array.isArray(file?.lore) ? file.lore : []).map(l => ({ placeId: idMap.get(l?.place) ?? '', entry: clip(l?.entry, 120), book: clip(l?.book, 120), file: clip(l?.file, 300), when: clip(l?.when, 20) || 'here_or_keys', how: clip(l?.how, 20) }))
     .filter(l => l.placeId && l.entry);
-  return { nodes, links, added, updated, same, imagesSkipped };
+  return { nodes, links, added, updated, same, kept, imagesSkipped };
 }
 
+
+// ---------- две карточки одного места ----------
+/**
+ * Вливает место dropId в keepId: вложенные места, приметы, перемены, псевдонимы, картинка, описание, отметки и привязки записей.
+ * Ничего не меняет в переданном; возвращает { ok, lib, map, links } или { ok: false, reason: 'unknown' | 'folder' | 'scope' }.
+ * Общее место в место чата не вливается: в остальных чатах оно бы пропало.
+ */
+export function mergePlaces(library, chatMap, globalLinks, keepId, dropId) {
+  const lib = structuredClone(library), map = structuredClone(chatMap);
+  const find = id => lib.nodes.find(n => n.id === id) ?? map.nodes.find(n => n.id === id);
+  const keep = find(keepId), drop = find(dropId);
+  if (!keep || !drop || keep === drop) return { ok: false, reason: 'unknown' };
+  if (keep.kind === 'folder' || drop.kind === 'folder') return { ok: false, reason: 'folder' };
+  const local = id => map.nodes.some(n => n.id === id);
+  const keepLocal = local(keepId), dropLocal = local(dropId);
+  if (keepLocal && !dropLocal) return { ok: false, reason: 'scope' };
+
+  const union = (a, b, limit) => { const out = [...(a ?? [])]; for (const x of b ?? []) if (!out.some(y => norm(y) === norm(x))) out.push(x); return out.slice(0, limit); };
+  // вливают то, внутри чего лежит остающееся: оно поднимается на место влитого, иначе дерево замкнётся
+  const all = [...lib.nodes, ...map.nodes];
+  if (chainOf(all, keepId).some(n => n.id === dropId)) keep.parentId = drop.parentId ?? '';
+  for (const n of all) if (n.parentId === dropId && n !== keep) n.parentId = keepId;
+
+  keep.aliases = union(keep.aliases, [drop.name, ...(drop.aliases ?? [])].filter(a => norm(a) !== norm(keep.name)), LIMITS.aliases);
+  keep.image ||= drop.image ?? '';
+  const overDrop = map.over[dropId] ?? { traits: [], notes: [] };
+  const overKeep = map.over[keepId] ?? { traits: [], notes: [] };
+  // то, что было только в этом чате, в общую карточку не переносится: ложится слоем этого чата
+  const chatOnly = dropLocal && !keepLocal;
+  if (chatOnly) {
+    keep.description ||= drop.description ?? '';
+  } else {
+    keep.traits = union(keep.traits, drop.traits, LIMITS.traits);
+    keep.notes = union(keep.notes, drop.notes, LIMITS.notes);
+    const mine = String(keep.description ?? '').trim(), other = String(drop.description ?? '').trim();
+    keep.description = !mine ? other : !other || mine === other ? mine : `${mine}\n\n${other}`.slice(0, LIMITS.description);
+  }
+  const traits = union(overKeep.traits, [...(chatOnly ? drop.traits ?? [] : []), ...overDrop.traits], LIMITS.traits);
+  const notes = union(overKeep.notes, [...(chatOnly ? drop.notes ?? [] : []), ...overDrop.notes], LIMITS.notes);
+  delete map.over[dropId];
+  if (keepLocal) { keep.traits = union(keep.traits, traits, LIMITS.traits); keep.notes = union(keep.notes, notes, LIMITS.notes); delete map.over[keepId]; }
+  else if (traits.length || notes.length) map.over[keepId] = { traits, notes };
+
+  lib.nodes = lib.nodes.filter(n => n.id !== dropId);
+  map.nodes = map.nodes.filter(n => n.id !== dropId);
+  const swap = id => (id === dropId ? keepId : id);
+  if (map.current === dropId) map.current = keepId;
+  map.off = (map.off ?? []).filter(id => id !== dropId);
+  map.seen = [...new Set((map.seen ?? []).map(swap))];
+  map.pin = [...new Set((map.pin ?? []).map(swap))];
+  map.loreOff = [...new Set((map.loreOff ?? []).map(k => (k.startsWith(`${dropId}|`) ? `${keepId}${k.slice(dropId.length)}` : k)))];
+
+  // привязки записей: у общего места они общие, у места чата лежат в чате
+  const moved = list => (list ?? []).map(l => ({ ...l, placeId: swap(l.placeId) }));
+  const shared = moved(normalizeLinks(globalLinks)), own = moved(map.links);
+  const mineNow = l => l.placeId === keepId;
+  map.links = normalizeLinks(keepLocal ? [...own, ...shared.filter(mineNow)] : own.filter(l => !mineNow(l)));
+  const links = normalizeLinks(keepLocal ? shared.filter(l => !mineNow(l)) : [...shared, ...own.filter(mineNow)]);
+  return { ok: true, lib, map, links };
+}
 
 // ---------- записи лорбука, привязанные к местам ----------
 /**

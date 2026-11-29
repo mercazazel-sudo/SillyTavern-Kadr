@@ -130,9 +130,11 @@ test('импорт из файла сборщика: новые добавляю
     ],
     lore: [{ entry: 'Эльфийская песнь', place: 'pl:2', book: 'Книга', file: 'Мир/x.md', when: 'here_or_keys', how: 'по названию' }, { entry: 'Висит', place: 'нет', when: 'here' }],
   };
-  const before = JSON.stringify(l);
-  const r = mergePlaceFile(l, file);
-  assert.equal(JSON.stringify(l), before);                                   // библиотека не тронута
+  // прежние значения пришли из прошлого импорта: Кадр это помнит
+  const seeded = normalizeLibrary({ nodes: mergePlaceFile(l, { nodes: l.nodes.filter(n => ['p1', 'p2'].includes(n.id)).map(({ id, name, aliases, traits, description }) => ({ id, name, aliases, traits, description })) }).nodes });
+  const before = JSON.stringify(seeded);
+  const r = mergePlaceFile(seeded, file);
+  assert.equal(JSON.stringify(seeded), before);                              // библиотека не тронута
   const out = normalizeLibrary({ nodes: r.nodes });
   const byName = n => out.nodes.find(x => x.name === n);
   assert.equal(out.nodes.filter(x => x.name === 'Лагерь').length, 1);        // «Лагерь» уже был: не дубль
@@ -234,7 +236,7 @@ test('импорт мест: пустые поля файла не заменя�
 });
 
 test('импорт мест: явное «не опасно» в файле принимается', () => {
-  const l = normalizeLibrary({ nodes: [{ id: 'p1', name: 'Лагерь', danger: true }] });
+  const l = normalizeLibrary({ nodes: mergePlaceFile(normalizeLibrary({ nodes: [] }), { nodes: [{ id: 'p1', name: 'Лагерь', danger: true }] }).nodes });
   const r = mergePlaceFile(l, { nodes: [{ id: 'p1', name: 'Лагерь', danger: false }] });
   assert.equal(normalizeLibrary({ nodes: r.nodes }).nodes[0].danger, false);
 });
@@ -251,4 +253,29 @@ test('импорт мест: привязки, сделанные вручную
   // та же привязка из файла не вытесняет ручную с её правилом
   const same = normalizeLinks(mergePlaceLinks(old, [{ placeId: 'a', entry: 'Песнь', book: 'Книга', how: 'file', when: 'here' }]));
   assert.equal(same.find(l => l.placeId === 'a').when, 'inside');
+});
+
+// ---------- повторный импорт не переписывает правки руками ----------
+const filed = (description, extra = {}) => ({ nodes: [{ id: 'z', name: 'Башня', description, aliases: ['вышка'], traits: ['сырость'], ...extra }] });
+const imported = (lib, file) => { const r = mergePlaceFile(lib, file); return { r, lib: normalizeLibrary({ nodes: r.nodes }) }; };
+
+test('импорт мест: нетронутое обновляется из файла, поправленное руками остаётся', () => {
+  let { lib } = imported(normalizeLibrary({ nodes: [] }), filed('Первое описание.'));
+  ({ lib } = imported(lib, filed('Второе описание.')));
+  assert.equal(lib.nodes[0].description, 'Второе описание.');
+  lib.nodes[0].description = 'Моё описание.';
+  lib.nodes[0].traits = ['моя примета'];
+  const again = imported(normalizeLibrary(lib), filed('Третье описание.', { aliases: ['вышка', 'донжон'] }));
+  assert.equal(again.lib.nodes[0].description, 'Моё описание.');
+  assert.deepEqual(again.lib.nodes[0].traits, ['моя примета']);
+  assert.deepEqual(again.lib.nodes[0].aliases, ['вышка', 'донжон']);   // псевдонимы не трогали: обновились
+  assert.equal(again.r.kept, 1);
+});
+
+test('импорт мест: место, перенесённое руками, не возвращается', () => {
+  const file = { nodes: [{ id: 'f', name: 'Крепость', kind: 'folder' }, { id: 'z', name: 'Башня', parentId: 'f' }] };
+  let { lib } = imported(normalizeLibrary({ nodes: [{ id: 'mine', name: 'Мои места', kind: 'folder' }] }), file);
+  lib.nodes.find(n => n.name === 'Башня').parentId = 'mine';
+  ({ lib } = imported(normalizeLibrary(lib), file));
+  assert.equal(lib.nodes.find(n => n.name === 'Башня').parentId, 'mine');
 });

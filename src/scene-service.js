@@ -20,7 +20,7 @@ import { inventoryLines as buildInventoryLines, normalizeInventory, applyItemOp,
 import { mergePeople } from './core/merge-people.js';
 import { purgePerson } from './core/purge-person.js';
 import { findAcrossScripts } from './core/names.js';
-import { normalizeLibrary as normalizePlaceLib, allNodes, cardOf, placeLines as buildPlaceLines, pathOf, canMove, libraryFromKulisy, nestingFromKulisy, mergePlaceFile, mapFromKulisy, normalizeMap, findNode, descendantsOf, normalizeLinks, chatLinks, mergePlaceLinks, placeLoreLines, loreKey, LORE_WHEN } from './core/places.js';
+import { normalizeLibrary as normalizePlaceLib, allNodes, cardOf, placeLines as buildPlaceLines, pathOf, canMove, libraryFromKulisy, nestingFromKulisy, mergePlaceFile, mapFromKulisy, normalizeMap, findNode, descendantsOf, normalizeLinks, chatLinks, mergePlaceLinks, mergePlaces, placeLoreLines, loreKey, LORE_WHEN } from './core/places.js';
 import { storyText } from './core/story.js';
 import { buildCastLines, emptyBody, clampTier, suggestTier, ZONE_IDS, MOOD_IDS, cleanMood, cleanArousal } from './core/body.js';
 import { isGear, wear as gearWear, unwear as gearUnwear, findGear, gearLine, outfitSet, outfitSaveWorn, wearOutfit as gearWearOutfit } from './core/gear.js';
@@ -1049,6 +1049,27 @@ export function startScene(deps) {
     deps.shared.placeLore?.refresh?.();
     return done;
   };
+  /** Вливает место dropId в keepId (правила у mergePlaces) и переводит на него журнал отмены этого чата. */
+  const mergePlace = (keepId, dropId) => {
+    const info = get();
+    if (!info.hasChat) return { ok: false, reason: 'unknown' };
+    const r = mergePlaces(placeLib(), info.state.map, settings.placeLinks, keepId, dropId);
+    if (!r.ok) return r;
+    putPlaceLib(normalizePlaceLib(r.lib));
+    settings.placeLinks = r.links; save();
+    mutate(state => {
+      state.map = normalizeMap(r.map);
+      for (const e of state.relations.log) {
+        if (e.kind !== 'place') continue;
+        if (e.before?.current === dropId) e.before.current = keepId;
+        if (e.before?.over) delete e.before.over[dropId];
+        e.addedNodeIds = (e.addedNodeIds ?? []).filter(id => id !== dropId);
+      }
+      if (state.map.current === keepId) { const p = pathOf(allNodes(normalizePlaceLib(settings.places), state.map), keepId); if (p) state.place = p; }
+    });
+    deps.shared.placeLore?.refresh?.();
+    return { ok: true };
+  };
   /** Приметы и перемены: scope 'library' правит основу места, 'chat' только слой этого чата. */
   const placeText = (id, field, text, scope, remove = false) => {
     const t = clipText(text, 160);
@@ -1125,7 +1146,7 @@ export function startScene(deps) {
   const previewPlaceFile = file => {
     if (!file || !Array.isArray(file.nodes)) return { ok: false, error: 'В файле нет списка мест. Нужен places.json от сборщика.' };
     const r = mergePlaceFile(placeLib(), file);
-    return { ok: true, added: r.added, updated: r.updated, same: r.same, links: r.links.length, imagesSkipped: r.imagesSkipped, world: String(file.world ?? '') };
+    return { ok: true, added: r.added, updated: r.updated, same: r.same, kept: r.kept, links: r.links.length, imagesSkipped: r.imagesSkipped, world: String(file.world ?? '') };
   };
   const importPlaceFile = file => {
     const pre = previewPlaceFile(file);
@@ -1716,7 +1737,7 @@ export function startScene(deps) {
     addQuest, setQuestStatus, setQuestText, toggleTrack, removeQuest, addLead, setLeadState, setLeadNote, removeLead, addEntry, removeEntry, markQuestSeen, previewKulisyQuests, importQuestsFromKulisy,
     setPersona, clearPersonaLock, setAliases, syncPersona, switchPersona, keepPersona,
     syncLoreSecrets, applyKnowledgeChange, applyMoment, applyJournalChange,
-    addPlace, updatePlace, restoreMapNesting, removePlace, placeText, togglePlaceCard, enableAllPlaceCards, setCurrentPlace, applyPlaceChange, previewKulisyMap, importMapFromKulisy, previewPlaceFile, importPlaceFile, syncMainPeople, bindPersonaByName, startStory, togglePlaceFlag, addPlaceLink, removePlaceLink, setLoreWhen, toggleLore,
+    addPlace, updatePlace, mergePlace, restoreMapNesting, removePlace, placeText, togglePlaceCard, enableAllPlaceCards, setCurrentPlace, applyPlaceChange, previewKulisyMap, importMapFromKulisy, previewPlaceFile, importPlaceFile, syncMainPeople, bindPersonaByName, startStory, togglePlaceFlag, addPlaceLink, removePlaceLink, setLoreWhen, toggleLore,
     toggleOutfitItem, saveOutfit, wearOutfit, setArousal, applyBodyChange, addItem, updateItem, removeItem, giveItem, applyItemChange, addGear, updateGear, setItemKind, wearItem, unwearItem, setMood, applyWearChange,
     attachCard, attachCards, detachCard, updateEntered,
     applyRelChange, applyCastChange, applyNewPerson, bumpSeen, preview, revertWhere, revertLog, revertAt, revertFrom,

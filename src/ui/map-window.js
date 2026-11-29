@@ -75,13 +75,22 @@ export function startMapWindow(deps) {
   }
   const panel = (title, hint, inner) => `<section class="sj-mp"><header><h3>${title}</h3>${hint ? `<span>${hint}</span>` : ''}</header>${inner}</section>`;
 
+  /** «Это то же самое место»: выбранная карточка вливается в открытую. Общее место в место чата не вливается. */
+  function mergeHtml(info, n) {
+    if (n.kind === 'folder') return '';
+    const all = info.placeNodes;
+    const others = all.filter(x => x.id !== n.id && x.kind !== 'folder' && (!n.local || x.local)).map(x => ({ id: x.id, label: pathOf(all, x.id) || x.name })).sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+    if (!others.length) return '';
+    return `<div class="sj-add"><select data-pmerge aria-label="Влить сюда другое место" title="Если одно место записано дважды: выбранная карточка переедет в эту и исчезнет"><option value="">Влить сюда другое место…</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('')}</select></div>`;
+  }
+
   /** Где лежит, псевдонимы и удаление: общий блок для группы и места. */
   function settingsHtml(info, n) {
     const nodes = info.placeNodes;
     const kids = childrenOf(nodes, n.id);
     const parents = nodes.filter(x => canMove(nodes, n.id, x.id) && x.id !== n.id).map(x => `<option value="${esc(x.id)}"${x.id === n.parentId ? ' selected' : ''}>${esc(pathOf(nodes, x.id) || x.name)}${x.kind === 'folder' ? ' (папка)' : ''}</option>`).join('');
     return `<div class="sj-add"><select data-pparent aria-label="Внутри"><option value="">— верхний уровень —</option>${parents}</select><input data-palias value="${esc((n.aliases ?? []).join(', '))}" placeholder="псевдонимы через запятую" aria-label="Псевдонимы"></div>
-      <div class="sj-add"><button class="sj-btn" data-act="delplace">Удалить${kids.length ? ' вместе с вложенными' : ''}</button></div>`;
+      ${mergeHtml(info, n)}<div class="sj-add"><button class="sj-btn" data-act="delplace">Удалить${kids.length ? ' вместе с вложенными' : ''}</button></div>`;
   }
 
   /** Записи лорбука, привязанные к месту: тумблер (в этом чате), правило «когда слать», начало текста. */
@@ -398,7 +407,7 @@ export function startMapWindow(deps) {
         const pre = scene().previewPlaceFile(data);
         if (!pre.ok) { note = pre.error; return render(); }
         const lines = `Новых мест и групп: ${pre.added}, обновится: ${pre.updated}, без изменений: ${pre.same}. Привязок записей лорбука: ${pre.links}.${pre.imagesSkipped ? ` Картинок с неверным адресом: ${pre.imagesSkipped}, они пропущены.` : ''}`;
-        if (!window.confirm(`Импорт мест${pre.world ? ` «${pre.world}»` : ''}.\n${lines}\nЗаполненные в файле поля заменят прежние, пустые ничего не сотрут. Картинки и привязки, сделанные вручную, остаются. Продолжить?`)) return;
+        if (!window.confirm(`Импорт мест${pre.world ? ` «${pre.world}»` : ''}.\n${lines}\nЧто вы не меняли с прошлого импорта, обновится из файла; поправленное руками останется${pre.kept ? ` (мест с вашими правками: ${pre.kept})` : ''}. Пустое в файле ничего не сотрёт, картинки и привязки, сделанные вручную, остаются. Продолжить?`)) return;
         const r = scene().importPlaceFile(data);
         note = r.ok ? `импорт: новых ${r.added}, обновлено ${r.updated}, привязок ${r.links}` : r.error;
       } catch (e) { note = `не удалось прочитать файл: ${e?.message ?? e}`; }
@@ -493,6 +502,15 @@ export function startMapWindow(deps) {
     if (d.pname !== undefined) scene().updatePlace(id, { name: el.value });
     else if (d.pparent !== undefined) scene().updatePlace(id, { parentId: el.value });
     else if (d.palias !== undefined) scene().updatePlace(id, { aliases: el.value });
+    else if (d.pmerge !== undefined) {
+      const nodes = scene().get().placeNodes, drop = nodes.find(x => x.id === el.value), keep = nodes.find(x => x.id === id);
+      if (!drop || !keep) return;
+      const warn = drop.local ? '' : ' Это общее место: из других чатов оно тоже пропадёт.';
+      if (!window.confirm(`Влить «${drop.name}» в «${keep.name}»? Приметы, перемены, вложенные места и записи лорбука переедут, карточка «${drop.name}» исчезнет.${warn}`)) return render();
+      const r = scene().mergePlace(id, drop.id);
+      note = r.ok ? `«${drop.name}» влито в «${keep.name}»` : 'Не вышло объединить эти места';
+      render();
+    }
     else if (d.pdesc !== undefined) scene().updatePlace(id, { description: el.value });
     else if (d.lorewhen !== undefined) scene().setLoreWhen(id, d.entry, el.value);
     else if (d.pimg !== undefined && el.files?.[0]) {
