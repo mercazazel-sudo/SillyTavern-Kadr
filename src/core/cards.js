@@ -146,6 +146,87 @@ function normSection(s, seen) {
   if (s?.off === true) out.off = true;                      // запись выключена: не уходит рассказчику, как отключённая запись лорбука
   return out;
 }
+const sameTitle = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+/**
+ * Вливает найденные в лорбуке карточки в библиотеку (lib меняется на месте). Новые добавляются; у анкеты из этого же лорбука
+ * обновляются тексты одноимённых разделов; из другого лорбука текст не перезаписывается (первый источник главнее).
+ * Ручную анкету (без источника, но с текстом) лорбук только дополняет: заполняет пустые разделы и добавляет недостающие,
+ * источник и «главная/второстепенная» не меняются. Пустая заготовка анкеты заполняется и привязывается к книге.
+ * Возвращает { created, updated, kept }: kept — в скольких ручных анкетах свой текст оставлен вместо текста из книги.
+ */
+export function mergeBookCards(lib, found, newId) {
+  let created = 0, updated = 0;
+  const kept = new Set();
+  const manual = new Set(lib.cards.filter(c => !c.source && c.sections.some(s => String(s.text ?? '').trim())));
+  for (const c of found) {
+    const have = lib.cards.find(x => sameCharacter(x.name, c.name));
+    if (!have) { lib.cards.push({ id: newId(), name: c.name, tier: c.tier ?? 'main', aliases: [...(c.aliases ?? [])], image: '', source: c.source, sections: c.sections.map((s, i) => ({ id: `s${i + 1}`, ...s })) }); created += 1; continue; }
+    const byHand = manual.has(have);
+    for (const s of c.sections) {
+      const mine = have.sections.find(x => sameTitle(x.title, s.title));
+      if (!mine) { if (have.sections.length < LIMITS.sections) have.sections.push({ id: `s${Date.now().toString(36)}${have.sections.length}`, ...s }); continue; }
+      const empty = !String(mine.text ?? '').trim();
+      if (byHand && !empty) { if (String(mine.text).trim() !== String(s.text).trim()) kept.add(have); continue; }
+      if (!byHand && have.source?.book && have.source.book !== c.source.book) continue;
+      mine.text = s.text;
+      mine.keys = [...new Set([...(mine.keys ?? []), ...(s.keys ?? [])])].slice(0, 16);
+      mine.ctx = [...new Set([...(mine.ctx ?? []), ...(s.ctx ?? [])])].slice(0, 8);
+    }
+    if (!byHand) {
+      if (!have.source) have.source = c.source;
+      if (c.tier === 'main') have.tier = 'main';
+    }
+    for (const al of [c.name, ...(c.aliases ?? [])]) if (!sameTitle(al, have.name) && !have.aliases.some(x => sameTitle(x, al)) && have.aliases.length < LIMITS.aliases) have.aliases.push(al);
+    updated += 1;
+  }
+  return { created, updated, kept: kept.size };
+}
+
+/**
+ * Объединяет дубль в основную карточку (lib меняется на месте): разделы (одинаковые пропускаются), псевдонимы, фото, статья
+ * и русский перевод. Если разделы не помещаются, ничего не меняет и возвращает { ok: false, reason: 'sections' }.
+ */
+export function mergeCardsInto(lib, keepId, dropId) {
+  const keep = lib.cards.find(c => c.id === keepId), drop = lib.cards.find(c => c.id === dropId);
+  if (!keep || !drop || keep === drop) return { ok: false, reason: 'unknown' };
+  const twinOf = s => keep.sections.find(x => sameTitle(x.title, s.title));
+  const same = (a, b) => a && String(a.text).trim() === String(b.text).trim();
+  if (keep.sections.length + (drop.sections ?? []).filter(s => !same(twinOf(s), s)).length > LIMITS.sections) return { ok: false, reason: 'sections' };
+
+  const words = n => String(n).trim().split(/\s+/).length;
+  const [fullName, shortName] = words(drop.name) > words(keep.name) ? [drop.name, keep.name] : [keep.name, drop.name];
+  const moved = new Map();                                     // id раздела дубля -> id в основной
+  for (const s of drop.sections ?? []) {
+    const twin = twinOf(s);
+    if (same(twin, s)) { moved.set(s.id, twin.id); continue; }
+    let sid = s.id, n = 1;
+    while (keep.sections.some(x => x.id === sid)) sid = `${s.id}m${n++}`;
+    keep.sections.push({ ...s, id: sid, title: twin ? `${s.title} (из «${drop.name}»)` : s.title });
+    moved.set(s.id, sid);
+  }
+  if (drop.ru) {
+    const ru = keep.ru ?? { head: null, sections: {}, titles: {} };
+    for (const field of ['sections', 'titles']) {
+      ru[field] = ru[field] ?? {};
+      for (const [id, value] of Object.entries(drop.ru[field] ?? {})) { const to = moved.get(id); if (to && !ru[field][to]) ru[field][to] = value; }
+    }
+    if (!ru.head && !keep.wiki) ru.head = drop.ru.head ?? null;      // перевод шапки годится, только если статья берётся у дубля
+    keep.ru = ru;
+  }
+  if (drop.wiki) {
+    const mine = keep.wiki ?? { tagline: '', lead: '', facts: [] };
+    const facts = [...(mine.facts ?? [])];
+    for (const f of drop.wiki.facts ?? []) if (!facts.some(x => sameTitle(x.k, f.k))) facts.push(f);
+    keep.wiki = { tagline: mine.tagline || drop.wiki.tagline || '', lead: mine.lead || drop.wiki.lead || '', facts };
+  }
+  keep.name = fullName;
+  keep.aliases = [...new Set([...(keep.aliases ?? []), ...(drop.aliases ?? []), ...(sameTitle(shortName, fullName) ? [] : [shortName])].filter(a => !sameTitle(a, fullName)))];
+  if (!keep.image && drop.image) keep.image = drop.image;
+  if (drop.tier === 'main') keep.tier = 'main';
+  lib.cards = lib.cards.filter(c => c.id !== dropId);
+  return { ok: true };
+}
+
 /** Библиотека карточек (общая для всех чатов). */
 export function normalizeLibrary(raw) {
   const cards = [], ids = new Set();

@@ -102,3 +102,47 @@ test('сжатые сообщения получают флаг «скрыто»
   assert.equal(s.chat[3].is_system, true);
   s.stop();
 });
+
+// ---------- A9: пока шёл запрос, что-то поменяли ----------
+const during = (s, change) => { const send = s.context.ConnectionManagerRequestService.sendRequest; s.context.ConnectionManagerRequestService.sendRequest = async (...a) => { change(); return send(...a); }; };
+const stored = s => s.context.chatMetadata.sceneJournalDigest;
+
+test('сжатие: сводку поправили во время запроса — правка остаётся', async () => {
+  const s = setup();
+  during(s, () => s.shared.digest.setText('Моя сводка.'));
+  assert.equal(await s.shared.digest.run(), false);
+  assert.equal(stored(s).text, 'Моя сводка.');
+  assert.equal(stored(s).upto, -1);
+  assert.match(s.shared.digest.get().note, /отброшен/);
+  s.stop();
+});
+
+test('сжатие: границу передвинули во время запроса — результат отброшен', async () => {
+  const s = setup();
+  during(s, () => s.shared.digest.setUpto(3));
+  assert.equal(await s.shared.digest.run(), false);
+  assert.equal(stored(s).upto, 2);
+  assert.equal(stored(s).text, '');
+  s.stop();
+});
+
+test('сжатие: сообщение из пачки поправили во время запроса — результат отброшен', async () => {
+  const s = setup();
+  during(s, () => { s.chat[3].mes = 'всё было иначе'; });
+  assert.equal(await s.shared.digest.run(), false);
+  assert.equal(stored(s).text, '');
+  s.stop();
+});
+
+test('сжатие: чат сменили во время запроса — в новом чате ни сводки, ни заметок, ни «занят»', async () => {
+  const s = setup();
+  const first = s.context.chatMetadata;
+  let busyThere = null;
+  during(s, () => { s.context.chatId = 'c2'; s.context.chatMetadata = { sceneJournalRuns: [] }; busyThere = s.shared.digest.get().busy; });
+  assert.equal(await s.shared.digest.run(), false);
+  assert.equal(busyThere, false);
+  assert.equal(s.shared.digest.get().note, '');
+  assert.equal(s.context.chatMetadata.sceneJournalDigest?.text ?? '', '');
+  assert.equal(first.sceneJournalDigest.text, '');
+  s.stop();
+});

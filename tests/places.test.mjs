@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { normalizeLibrary, normalizeMap, emptyMap, allNodes, chainOf, pathOf, canMove, findNode, cardOf, placeLines, libraryFromKulisy, mapFromKulisy, childrenOf, mergePlaceFile, normalizeLinks, loreKey, loreEnabled, loreFires, loreStripped, placeLoreLines, RULE } from '../src/core/places.js';
+import { normalizeLibrary, normalizeMap, emptyMap, allNodes, chainOf, pathOf, canMove, findNode, cardOf, placeLines, libraryFromKulisy, mapFromKulisy, childrenOf, mergePlaceFile, normalizeLinks, loreKey, loreEnabled, loreFires, loreStripped, placeLoreLines, RULE, mergePlaceLinks } from '../src/core/places.js';
 import { normalizeState } from '../src/core/state.js';
 
 const lib = () => normalizeLibrary({ nodes: [
@@ -217,4 +217,38 @@ test('привязанные записи лорбука: правила here, i
   assert.equal(lines.length, 2);
   assert.ok(lines[0].startsWith('lore[Запись про лагерь]: Описание'));
   assert.ok(lines[1].length <= 100);
+});
+
+// ---------- A6: импорт файла не стирает заполненное ----------
+test('импорт мест: пустые поля файла не заменяют заполненные', () => {
+  const l = normalizeLibrary({ nodes: [{ id: 'p1', name: 'Лагерь', aliases: ['стоянка'], description: 'Моё описание.', traits: ['костёр'], type: 'лагерь', danger: true }] });
+  const r = mergePlaceFile(l, { nodes: [{ id: 'p1', name: 'Лагерь' }] });
+  const n = normalizeLibrary({ nodes: r.nodes }).nodes[0];
+  assert.deepEqual(n.aliases, ['стоянка']);
+  assert.equal(n.description, 'Моё описание.');
+  assert.deepEqual(n.traits, ['костёр']);
+  assert.equal(n.type, 'лагерь');
+  assert.equal(n.danger, true);
+  assert.equal(r.updated, 0);
+  assert.equal(r.same, 1);
+});
+
+test('импорт мест: явное «не опасно» в файле принимается', () => {
+  const l = normalizeLibrary({ nodes: [{ id: 'p1', name: 'Лагерь', danger: true }] });
+  const r = mergePlaceFile(l, { nodes: [{ id: 'p1', name: 'Лагерь', danger: false }] });
+  assert.equal(normalizeLibrary({ nodes: r.nodes }).nodes[0].danger, false);
+});
+
+test('импорт мест: привязки, сделанные вручную, остаются; прежние из файла заменяются', () => {
+  const old = [
+    { placeId: 'a', entry: 'Песнь', book: 'Книга', how: 'вручную', when: 'inside' },
+    { placeId: 'b', entry: 'Песнь', book: 'Книга', how: 'file' },
+    { placeId: 'c', entry: 'Песнь', book: 'Другая книга', how: 'file' },
+    { placeId: 'd', entry: 'Колодец', book: 'Книга', how: 'file' },
+  ];
+  const out = mergePlaceLinks(old, [{ placeId: 'e', entry: 'Песнь', book: 'Книга', how: 'file' }]);
+  assert.deepEqual(out.map(l => l.placeId), ['a', 'c', 'd', 'e']);
+  // та же привязка из файла не вытесняет ручную с её правилом
+  const same = normalizeLinks(mergePlaceLinks(old, [{ placeId: 'a', entry: 'Песнь', book: 'Книга', how: 'file', when: 'here' }]));
+  assert.equal(same.find(l => l.placeId === 'a').when, 'inside');
 });

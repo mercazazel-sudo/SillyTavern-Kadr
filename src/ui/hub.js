@@ -90,8 +90,8 @@ export function startHub(deps) {
 
   // пульт виден, когда открыт чат и расширение включено
   const refresh = info => {
-    // телефон: без кнопки «К» меню остаётся доступным из шторки (кнопка «Меню»), поэтому сам пульт не скрываем
-    root.hidden = !(settings.enabled && info?.hasChat && (settings.hub !== false || root.dataset.mobile));
+    // флажок hub касается только телефонной кнопки «К»: меню остаётся доступным из шторки (кнопка «Меню»), а на компьютере пульт виден всегда
+    root.hidden = !(settings.enabled && info?.hasChat);
     root.classList.toggle('sj-nofab', settings.hub === false);
     // цвета пульта как у окон: по миру чата или по выбранной палитре (смена цвета в настройках находит его по data-world)
     syncColors();

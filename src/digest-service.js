@@ -5,7 +5,7 @@
  * Вырезание делает перехватчик запроса sceneJournalIntercept, который Таверна вызывает перед сборкой промпта (manifest: generate_interceptor).
  */
 import { report } from './guard.js';
-import { generate, auxReady, parseJsonObject } from './llm.js';
+import { generateJson, auxReady } from './llm.js';
 import { storyText } from './core/story.js';
 import { cleanDigestSettings, pickBatch, cutCount, buildSummaryRequest, buildCondenseRequest, wordCount, parseSummary, summaryBlock, rewindSnapshots } from './core/digest.js';
 
@@ -20,6 +20,8 @@ export function startDigest(deps) {
   const ctx = () => globalThis.SillyTavern.getContext();
   const listeners = new Set();
   let busy = false, note = '', error = '', timer = 0, chatKey = '';
+  let busyKey = '';                        // чат, из которого ушло сжатие: «занят» и заметки только в нём
+  const busyHere = () => busy && busyKey === `${ctx().chatId}`;
   let lastCut = { n: 0, chars: 0, at: 0, why: '' };
 
   const cfg = () => cleanDigestSettings(settings.digest);
@@ -33,7 +35,7 @@ export function startDigest(deps) {
   const ready = () => settings.enabled && cfg().enabled && auxReady(settings.aux);
   const get = () => {
     const d = store();
-    return { enabled: cfg().enabled, ready: ready(), busy, note, error, text: d?.text ?? '', canUndo: Boolean(d?.before), words: wordCount(d?.text), upto: d?.upto ?? -1, covered: Math.max(0, (d?.upto ?? -1) + 1), cfg: cfg(), lastCut: { ...lastCut } };
+    return { enabled: cfg().enabled, ready: ready(), busy: busyHere(), note, error, text: d?.text ?? '', canUndo: Boolean(d?.before), words: wordCount(d?.text), upto: d?.upto ?? -1, covered: Math.max(0, (d?.upto ?? -1) + 1), cfg: cfg(), lastCut: { ...lastCut } };
   };
   const notify = () => { for (const fn of [...listeners]) { try { fn(get()); } catch (e) { report('подписчик сжатия', e); } } };
 
@@ -88,20 +90,28 @@ export function startDigest(deps) {
     if (!idx) { if (force) { note = 'Сжимать пока нечего: старые сообщения уже в сводке или ещё не разобраны.'; notify(); } return false; }
     const key = `${c.chatId}`;
     const last = idx[idx.length - 1];
+    const before = d.text, from = d.upto;
+    const print = list => idx.map(i => `${list?.[i]?.send_date}|${list?.[i]?.mes}`).join('\n');
+    const sent = print(chat);                // чат Таверна правит на месте, поэтому отпечаток берётся до запроса
     const sendText = idx.map(i => ({ name: chat[i].name, isUser: Boolean(chat[i].is_user), text: storyText(chat[i].mes).slice(0, MESSAGE_CHARS) })).filter(m => m.text);
-    busy = true; error = ''; note = `Сжимаю сообщения до № ${last + 1}…`; notify();
+    busy = true; busyKey = key; error = ''; note = `Сжимаю сообщения до № ${last + 1}…`; notify();
     try {
       const info = shared.scene?.get();
       const dateLabel = info ? `${info.date.name}, ${info.date.year} ${info.date.era}` : '';
-      const raw = await generate(c, settings.aux, buildSummaryRequest({ prev: d.text, messages: sendText, dateLabel, words: o.words }), { maxTokens: Math.max(settings.aux.maxTokens ?? 4096, 3000) });
-      const text = parseSummary(parseJsonObject(raw));
+      const text = parseSummary(await generateJson(c, settings.aux, buildSummaryRequest({ prev: d.text, messages: sendText, dateLabel, words: o.words }), { maxTokens: Math.max(settings.aux.maxTokens ?? 4096, 3000) }));
       if (!text) throw new Error('модель вернула пустую сводку');
-      if (`${ctx().chatId}` !== key || String(ctx().chat?.[last]?.send_date) !== String(chat[last]?.send_date)) { note = 'Чат изменился во время сжатия, результат отброшен.'; busy = false; notify(); return false; }
-      d.snaps = [...(Array.isArray(d.snaps) ? d.snaps : []), { upto: d.upto, text: d.text }].slice(-6);
-      d.text = text; d.upto = last; d.at = Date.now();
+      if (`${ctx().chatId}` !== key) { busy = false; note = ''; notify(); return false; }
+      const now = store();
+      if (now.text !== before || now.upto !== from || print(ctx().chat) !== sent) { note = 'Пока шло сжатие, сводка или сообщения изменились: результат отброшен.'; busy = false; notify(); return false; }
+      now.snaps = [...(Array.isArray(now.snaps) ? now.snaps : []), { upto: from, text: before }].slice(-6);
+      now.text = text; now.upto = last; now.at = Date.now();
       save(); applyPrompt(); syncHidden();
       note = `Сводка обновлена: сообщения до № ${last + 1} (${sendText.length} шт.), ${text.length} знаков.`;
-    } catch (e) { error = `Сжатие не вышло: ${e?.message ?? e}`; note = ''; }
+    } catch (e) {
+      report('сжатие контекста', e);
+      if (`${ctx().chatId}` !== key) { busy = false; note = ''; notify(); return false; }
+      error = `Сжатие не вышло: ${e?.message ?? e}`; note = '';
+    }
     busy = false; notify();
     return !error;
   }
@@ -113,16 +123,20 @@ export function startDigest(deps) {
     if (!d?.text) { note = 'Сжимать нечего: сводки ещё нет.'; notify(); return false; }
     const before = d.text, key = `${ctx().chatId}`;
     const target = Math.max(80, Math.round(wordCount(before) * 0.5));
-    busy = true; error = ''; note = 'Сжимаю сводку до ключевых моментов…'; notify();
+    busy = true; busyKey = key; error = ''; note = 'Сжимаю сводку до ключевых моментов…'; notify();
     try {
-      const raw = await generate(ctx(), settings.aux, buildCondenseRequest({ text: before, words: target }), { maxTokens: Math.max(settings.aux.maxTokens ?? 4096, 3000) });
-      const text = parseSummary(parseJsonObject(raw));
+      const text = parseSummary(await generateJson(ctx(), settings.aux, buildCondenseRequest({ text: before, words: target }), { maxTokens: Math.max(settings.aux.maxTokens ?? 4096, 3000) }));
       if (!text) throw new Error('модель вернула пустую сводку');
-      if (`${ctx().chatId}` !== key || store()?.text !== before) { note = 'Сводка изменилась во время сжатия, результат отброшен.'; busy = false; notify(); return false; }
+      if (`${ctx().chatId}` !== key) { busy = false; note = ''; notify(); return false; }
+      if (store()?.text !== before) { note = 'Сводка изменилась во время сжатия, результат отброшен.'; busy = false; notify(); return false; }
       d.before = before; d.text = text; d.at = Date.now();
       save(); applyPrompt();
       note = `Сводка сжата: было ${wordCount(before)} слов, стало ${wordCount(text)}.`;
-    } catch (e) { error = `Сжатие не вышло: ${e?.message ?? e}`; note = ''; }
+    } catch (e) {
+      report('сжатие сводки', e);
+      if (`${ctx().chatId}` !== key) { busy = false; note = ''; notify(); return false; }
+      error = `Сжатие не вышло: ${e?.message ?? e}`; note = '';
+    }
     busy = false; notify();
     return !error;
   }

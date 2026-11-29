@@ -132,3 +132,35 @@ test('Эберрон: двухдневный праздник по промеж�
   assert.equal(t(9 * 28 + 19).length, 1);
   assert.equal(t(9 * 28 + 20).length, 0);
 });
+
+// ---------- A4: лента не бесконечна, но часы от обрезки не должны сбиваться ----------
+const longState = events => ({ calendar: 'harptos', start: { year: 1492, doy: 1, minutes: 480 }, timeline: events });
+const steps = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ type: 'step', at: from + i, minutes: 10 }));
+
+test('длинная лента: после обрезки время то же, что и без неё', () => {
+  const raw = longState(steps(2600));
+  const s = normalizeState(raw);
+  assert.ok(s.timeline.length <= 2000);
+  assert.deepEqual(resolveTime(s, 2600), resolveTime(raw, 2600));
+});
+
+test('длинная лента: часы идут дальше с каждым новым ответом', () => {
+  let s = normalizeState(longState(steps(2000)));
+  const before = resolveTime(s, 2000);
+  addEvent(s, { type: 'step', at: 2000, minutes: 10 });
+  s = normalizeState(JSON.parse(JSON.stringify(s)));
+  assert.deepEqual(resolveTime(s, 2001), addMinutes('harptos', before, 10));
+});
+
+test('длинная лента: установленная давно дата и первый день истории не теряются', () => {
+  const raw = longState([{ type: 'set', at: 0, year: 1492, doy: 100, minutes: 600 }, ...steps(2400, 1)]);
+  const s = normalizeState(raw);
+  assert.deepEqual(resolveTime(s, 2401), resolveTime(raw, 2401));
+  assert.deepEqual(s.dayOne, { year: 1492, doy: 1 });
+});
+
+test('длинная лента: выставленное давно напряжение остаётся в ленте', () => {
+  const s = normalizeState(longState([{ type: 'tension', at: 0, level: 3, source: 'manual' }, ...steps(2400, 1)]));
+  assert.equal(s.timeline.filter(e => e.type === 'tension').length, 1);
+  assert.ok(s.timeline.length <= 2000);
+});

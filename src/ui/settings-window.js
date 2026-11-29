@@ -18,7 +18,7 @@ import { mobileMode, syncMobile } from './mobile.js';
 const MAIN_GROUPS = [
   ['Общее', [['strip', 'Строка Кадра у поля ввода'], ['dayCounter', 'Счётчик дней (Д1, Д2…) в строке']]],
   ['Что считается само', [['weather', 'Погода по сезону и климату'], ['weatherFromText', '…и смена по словам рассказчика («пошёл дождь»)'], ['tension', 'Шкала напряжения'], ['tensionFromText', '…и сдвиг по словам рассказчика']]],
-  ['Разделы в меню', [['hub', 'Показывать меню разделов'], ['showJournal', 'Журнал'], ['showMap', 'Карта']]],
+  ['Разделы в меню', [['hub', 'Кнопка «К» на телефоне'], ['showJournal', 'Журнал'], ['showMap', 'Карта']]],
 ];
 const DATA_GROUPS = [
   ['Что уходит рассказчику', [['sendBlock', 'Время и место'], ['sendHolidays', '…и праздник сегодняшнего дня'], ['sendQuests', 'Идущие квесты'], ['sendCast', 'Кто в кадре'], ['sendRelations', 'Отношения тех, кто в кадре'], ['sendKnowledge', 'Тайны: кто что знает, знакомства, погибшие'], ['sendFate', 'd20 жизни: режим, подсказки, броски'], ['sendInventory', 'Вещи тех, кто в кадре'], ['sendPlaces', 'Карточка текущего места'], ['shortRules', 'Краткие правила в блоке (легче промпт на ~550 токенов, но правила короче)'], ['sendCards', 'Анкеты персонажей (заменяют записи лорбука)'], ['sendBody', '…и состояние тех, кто в кадре (раны)'], ['sendWeather', 'Погода'], ['sendTension', 'Напряжение (на «спокойно» не отправляется)']]],
@@ -176,7 +176,7 @@ export function startSettingsWindow(deps) {
         <div class="sj-smob"><input class="sj-ssearch" data-ssearch type="search" placeholder="Найти настройку" aria-label="Найти настройку" autocomplete="off">
         <div class="sj-slist">${sections.map(x => `<button type="button" class="sj-srow" data-spage="${x.id}" data-keys="${esc(`${x.title} ${x.sub} ${x.keys}`.toLowerCase())}"><span class="ic">${x.icon}</span><span class="tx"><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></span><span class="go">›</span></button>`).join('')}</div>
         <div class="sj-sub" data-snone hidden>Ничего не найдено.</div>
-        <div class="sj-lbl" style="margin-top:18px">Быстро</div>${group('', `${FEATURES.fate ? trow('fate', 'diceCheck', 'Проверки d20', 'рассказчик сам просит бросок') : ''}${trow('flag', 'strip', 'Строка Кадра', 'над полем ввода')}${trow('flag', 'hub', 'Кнопка «К»', 'меню разделов')}${trow('chron', 'auto', 'Архивариус разбирает ответы')}`)}</div>`;
+        <div class="sj-lbl" style="margin-top:18px">Быстро</div>${group('', `${FEATURES.fate ? trow('fate', 'diceCheck', 'Проверки d20', 'рассказчик сам просит бросок') : ''}${trow('flag', 'strip', 'Строка Кадра', 'над полем ввода')}${trow('flag', 'hub', 'Кнопка «К»', 'меню разделов на телефоне')}${trow('chron', 'auto', 'Архивариус разбирает ответы')}`)}</div>`;
       return;
     }
     win.innerHTML = `<div class="sj-wh"><button class="sj-btn sj-back" data-spage="" aria-label="К разделам">‹</button><h2>${esc(cur.title)}</h2>${close}</div><div class="sj-smob">${cur.html}</div>`;

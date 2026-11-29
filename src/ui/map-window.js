@@ -398,7 +398,7 @@ export function startMapWindow(deps) {
         const pre = scene().previewPlaceFile(data);
         if (!pre.ok) { note = pre.error; return render(); }
         const lines = `Новых мест и групп: ${pre.added}, обновится: ${pre.updated}, без изменений: ${pre.same}. Привязок записей лорбука: ${pre.links}.${pre.imagesSkipped ? ` Картинок с неверным адресом: ${pre.imagesSkipped}, они пропущены.` : ''}`;
-        if (!window.confirm(`Импорт мест${pre.world ? ` «${pre.world}»` : ''}.\n${lines}\nВаши картинки и свои приметы остаются. Продолжить?`)) return;
+        if (!window.confirm(`Импорт мест${pre.world ? ` «${pre.world}»` : ''}.\n${lines}\nЗаполненные в файле поля заменят прежние, пустые ничего не сотрут. Картинки и привязки, сделанные вручную, остаются. Продолжить?`)) return;
         const r = scene().importPlaceFile(data);
         note = r.ok ? `импорт: новых ${r.added}, обновлено ${r.updated}, привязок ${r.links}` : r.error;
       } catch (e) { note = `не удалось прочитать файл: ${e?.message ?? e}`; }

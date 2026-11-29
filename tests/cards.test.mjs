@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { parseSheetTitle, kindOfTitle, cardsFromBook, normalizeLibrary, normalizeChatCards, matchPerson, mentionedIn, selectSections, buildCardsBlock, sheetEntryTest, estimateTokens, DEFAULT_WHEN, KINDS } from '../src/core/cards.js';
+import { parseSheetTitle, kindOfTitle, cardsFromBook, normalizeLibrary, normalizeChatCards, matchPerson, mentionedIn, selectSections, buildCardsBlock, sheetEntryTest, estimateTokens, DEFAULT_WHEN, KINDS, mergeBookCards, mergeCardsInto } from '../src/core/cards.js';
 import { normalizeState } from '../src/core/state.js';
 
 const entry = (uid, comment, content, extra = {}) => ({ uid, comment, content, key: [], disable: false, ...extra });
@@ -255,4 +255,69 @@ test('выключенная запись (off) не уходит рассказ
   assert.equal(again.cards[0].sections.find(s => s.kind === 'basic').off, true);
   assert.deepEqual(kinds(selectSections(again, ['a'], base)), ['visual', 'character']);
   assert.equal(again.cards[0].sections.filter(s => s.off).length, 1);
+});
+
+// ---------- A5: лорбук не переписывает то, что набрано руками ----------
+const fromBook = () => cardsFromBook([entry(1, '[ Гейл ] - Basic Info', 'Из лорбука.'), entry(2, '[ Гейл ] - Visual', 'Плащ.')], 'Книга');
+const manual = (text, extra = {}) => ({ id: 'm', name: 'Гейл', tier: 'minor', aliases: [], image: '', sections: [{ id: 's1', kind: 'basic', title: 'Basic Info', text }], ...extra });
+
+test('лорбук и ручная анкета: свой текст остаётся, недостающие разделы добавляются, источник не присваивается', () => {
+  const lib = { cards: [manual('Моё.')] };
+  const r = mergeBookCards(lib, fromBook(), () => 'n1');
+  const card = lib.cards[0];
+  assert.equal(card.sections[0].text, 'Моё.');
+  assert.deepEqual(card.sections.map(s => s.title), ['Basic Info', 'Visual']);
+  assert.equal(card.source, undefined);
+  assert.equal(card.tier, 'minor');
+  assert.deepEqual(r, { created: 0, updated: 1, kept: 1 });
+  // повторный импорт («Загрузить всё» второй раз) тоже ничего не затирает
+  mergeBookCards(lib, fromBook(), () => 'n1');
+  assert.equal(lib.cards[0].sections[0].text, 'Моё.');
+});
+
+test('лорбук и пустая заготовка анкеты: заполняется и привязывается к книге', () => {
+  const lib = { cards: [manual('')] };
+  const r = mergeBookCards(lib, fromBook(), () => 'n1');
+  assert.equal(lib.cards[0].sections[0].text, 'Из лорбука.');
+  assert.equal(lib.cards[0].source.book, 'Книга');
+  assert.equal(r.kept, 0);
+});
+
+test('лорбук и анкета из него же: тексты обновляются, как раньше', () => {
+  const lib = { cards: [manual('Старое.', { source: { book: 'Книга', uids: ['1'] } })] };
+  mergeBookCards(lib, fromBook(), () => 'n1');
+  assert.equal(lib.cards[0].sections[0].text, 'Из лорбука.');
+});
+
+test('лорбук и анкета из другой книги: первый источник главнее', () => {
+  const lib = { cards: [manual('Старое.', { source: { book: 'Другая', uids: [] } })] };
+  mergeBookCards(lib, fromBook(), () => 'n1');
+  assert.equal(lib.cards[0].sections[0].text, 'Старое.');
+});
+
+// ---------- A10: объединение анкет ничего не теряет ----------
+const sheet = (id, name, titles, extra = {}) => ({ id, name, tier: 'minor', aliases: [], image: '', sections: titles.map((t, i) => ({ id: `s${i + 1}`, kind: 'other', title: t, text: `${name} ${t}` })), ...extra });
+
+test('объединение анкет: перевод и статья переезжают, id разделов не путаются', () => {
+  const lib = { cards: [
+    sheet('a', 'Гейл', ['Облик'], { wiki: { tagline: 'маг', lead: '', facts: [{ k: 'Раса', v: 'человек' }] }, ru: { head: null, sections: { s1: { text: 'перевод А' } }, titles: {} } }),
+    sheet('b', 'Гейл Декариос', ['Прошлое'], { wiki: { tagline: 'другое', lead: 'вступление', facts: [{ k: 'Раса', v: 'эльф' }, { k: 'Дом', v: 'Уотердип' }] }, ru: { head: null, sections: { s1: { text: 'перевод Б' } }, titles: { s1: { t: 'Прошлое по-русски' } } } }),
+  ] };
+  assert.deepEqual(mergeCardsInto(lib, 'a', 'b'), { ok: true });
+  const [card] = lib.cards;
+  assert.equal(lib.cards.length, 1);
+  const added = card.sections[1].id;
+  assert.notEqual(added, 's1');
+  assert.equal(card.ru.sections.s1.text, 'перевод А');
+  assert.equal(card.ru.sections[added].text, 'перевод Б');
+  assert.equal(card.ru.titles[added].t, 'Прошлое по-русски');
+  assert.deepEqual(card.wiki, { tagline: 'маг', lead: 'вступление', facts: [{ k: 'Раса', v: 'человек' }, { k: 'Дом', v: 'Уотердип' }] });
+});
+
+test('объединение анкет: если разделы не помещаются, ничего не меняется', () => {
+  const titles = (p, n) => Array.from({ length: n }, (_, i) => `${p}${i}`);
+  const lib = { cards: [sheet('a', 'А', titles('x', 20)), sheet('b', 'Б', titles('y', 10))] };
+  const before = JSON.stringify(lib);
+  assert.deepEqual(mergeCardsInto(lib, 'a', 'b'), { ok: false, reason: 'sections' });
+  assert.equal(JSON.stringify(lib), before);
 });

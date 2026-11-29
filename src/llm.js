@@ -90,7 +90,13 @@ export async function auxGenerate(context, aux, prompt, { maxTokens } = {}) {
     const service = context.ConnectionManagerRequestService;
     if (!service) throw new Error('Эта версия Таверны не умеет работать с профилями подключений.');
     if (!aux.profileId) throw new Error('Профиль подключения не выбран.');
-    const reply = await service.sendRequest(aux.profileId, messages, limit);
+    // у профиля подключения своего тайм-аута нет: без него зависший запрос держит всю очередь
+    const wait = Number(aux.timeoutMs) || REQUEST_TIMEOUT_MS;
+    let timer;
+    const silence = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Вспомогательный API молчит уже ${Math.round(wait / 1000)} с`)), wait); });
+    let reply;
+    try { reply = await Promise.race([service.sendRequest(aux.profileId, messages, limit), silence]); }
+    finally { clearTimeout(timer); }
     const text = typeof reply === 'string' ? reply : reply?.content;
     if (typeof text !== 'string' || text.trim() === '') throw new Error('Профиль подключения ответил пустотой.');
     return text;
@@ -196,9 +202,14 @@ export async function fetchModels(context, url, key) {
 // ---------- разбор JSON из ответа модели ----------
 /** Достаёт первый сбалансированный JSON-объект из текста (с оградами ``` и болтовнёй вокруг). Бросает ошибку, если не нашёл. */
 export function parseJsonObject(raw) {
+  /** Кусок ответа в консоль: без него не понять, чем именно модель испортила JSON. */
+  const fail = (message, why = '') => {
+    console.warn('[Кадр]', `ответ модели не разобрался: ${message}${why ? ` (${why})` : ''}\n${String(raw ?? '').slice(0, 2000)}`);
+    return new Error(message);
+  };
   const text = String(raw ?? '').replace(/```(?:json)?/gi, '');
   const first = text.indexOf('{');
-  if (first < 0) throw new Error('В ответе нет JSON.');
+  if (first < 0) throw fail('В ответе нет JSON.');
   let depth = 0, quoted = false, skip = false;
   for (let i = first; i < text.length; i++) {
     const ch = text[i];
@@ -211,12 +222,22 @@ export function parseJsonObject(raw) {
     if (ch === '"') quoted = true;
     else if (ch === '{') depth++;
     else if (ch === '}' && --depth === 0) {
+      const body = text.slice(first, i + 1);
       try {
-        return JSON.parse(text.slice(first, i + 1));
-      } catch {
-        throw new Error('JSON в ответе повреждён.');
+        return JSON.parse(body);
+      } catch (error) {
+        // некоторые связки провайдера и модели вставляют переносы посреди ключей, чисел и слов; в JSON они нигде не обязательны
+        try { return JSON.parse(body.replace(/[\r\n]+/g, '')); } catch { throw fail('JSON в ответе повреждён.', error.message); }
       }
     }
   }
-  throw new Error('JSON в ответе оборван (возможно, не хватило лимита токенов).');
+  throw fail('JSON в ответе оборван (возможно, не хватило лимита токенов).');
+}
+
+/** Запрос, ответ которого обязан быть JSON: если не разобрался, спрашиваем ещё раз. Ошибки связи не переспрашиваются здесь. */
+export async function generateJson(context, aux, prompt, options) {
+  for (let attempt = 0; ; attempt++) {
+    const raw = await generate(context, aux, prompt, options);
+    try { return parseJsonObject(raw); } catch (error) { if (attempt) throw error; }
+  }
 }

@@ -13,12 +13,22 @@ import { FEATURES } from './core/features.js';
 
 const TASK_RU = { journal: 'журнал', relations: 'отношения', scene: 'кто в кадре', items: 'вещи', body: 'приметы и раны', place: 'место', know: 'знания' };
 
+// какие записи журнала изменений оставляет каждая задача (надетое и снятое пишет задача «приметы», хотя запись о вещи)
+const TASK_OWNS = {
+  scene: e => e.kind === 'cast', relations: e => e.kind === 'rel' || e.kind === 'moment', journal: e => e.kind === 'quest',
+  items: e => e.kind === 'item' && e.op !== 'wear', body: e => e.kind === 'body' || (e.kind === 'item' && e.op === 'wear'),
+  place: e => e.kind === 'place', know: e => e.kind === 'know',
+};
+/** Записи журнала от ответа index, сделанные перечисленными задачами. */
+const ownedBy = (tasks, index) => e => e.at === index && tasks.some(t => TASK_OWNS[t](e));
+
 export function startChronicle(deps) {
   const { settings, shared } = deps;
   const ctx = () => globalThis.SillyTavern.getContext();
   const listeners = new Set();
   let proposals = [];
   let busy = false;
+  let busyKey = '';                        // чат, из которого ушёл текущий разбор: «занят» показывается только в нём
   let note = '';
   let error = '';
   let chatKey = '';
@@ -46,7 +56,8 @@ export function startChronicle(deps) {
 
   const scene = () => shared.scene;
   const ready = () => settings.enabled && auxReady(settings.aux);
-  const get = () => ({ ready: ready(), auto: Boolean(settings.chronicle?.auto), busy, note, error, proposals: [...proposals], profiles: listProfiles(ctx()), requests: getRequestLog() });
+  const busyHere = () => busy && busyKey === currentKey();
+  const get = () => ({ ready: ready(), auto: Boolean(settings.chronicle?.auto), busy: busyHere(), note, error, proposals: [...proposals], profiles: listProfiles(ctx()), requests: getRequestLog() });
   const notify = () => { for (const fn of [...listeners]) { try { fn(get()); } catch (e) { report('подписчик Архивариуса', e); } } };
   const currentKey = () => { const c = ctx(); return c.chatId ? `${c.chatId}` : ''; };
 
@@ -159,27 +170,47 @@ export function startChronicle(deps) {
     return rows;
   }
 
+  /** Один разбор за раз. Что бы ни случилось внутри, служба освобождается и берёт следующий из очереди. */
   async function run(index = lastReplyIndex(), { force = false } = {}) {
     if (!ready()) { error = 'Вспомогательная модель не настроена (окно «Настройки», блок «Архивариус»).'; trace(index, { state: 'не запущен', why: 'модель не настроена или расширение выключено' }); notify(); return false; }
-    if (busy) { queued = { index, force }; trace(index, { state: 'в очереди', why: 'служба занята прошлым запросом' }); return false; }
+    if (busy) {
+      queued = { index, force };
+      trace(index, { state: 'в очереди', why: 'служба занята прошлым запросом' });
+      if (!busyHere()) { note = 'В очереди: заканчивается разбор в другом чате.'; notify(); }
+      return false;
+    }
+    busy = true; busyKey = currentKey();
+    try {
+      return await analyze(index, force);
+    } catch (e) {
+      report('разбор ответа', e);
+      if (busyKey === currentKey()) {
+        error = String(e?.message ?? e); note = `Ответ ${index + 1}: разбор прерван.`;
+        trace(index, { state: 'с ошибкой', error: error.slice(0, 300) });
+      }
+      return false;
+    } finally {
+      busy = false;
+      notify();
+      if (queued) { const next = queued; queued = null; run(next.index, { force: next.force }); }
+    }
+  }
+
+  async function analyze(index, force) {
     const s = scene();
     const pm = s?.get().personaMismatch;
-    if (pm) { note = `Пауза: в Таверне персона «${pm.tavern}», а в чате привязана «${pm.bound}». Выберите в строке Кадра (⚠).`; trace(index, { state: 'пауза', why: 'персона Таверны не совпадает с привязанной к чату' }); notify(); return false; }
+    if (pm) { note = `Пауза: в Таверне персона «${pm.tavern}», а в чате привязана «${pm.bound}». Выберите в строке Кадра (⚠).`; trace(index, { state: 'пауза', why: 'персона Таверны не совпадает с привязанной к чату' }); return false; }
     const message = ctx().chat?.[index];
-    if (!s?.get().hasChat || !message || message.is_user) { note = 'Нет ответа рассказчика для разбора.'; notify(); return false; }
+    if (!s?.get().hasChat || !message || message.is_user) { note = 'Нет ответа рассказчика для разбора.'; return false; }
     const cfg = settings.chronicle ?? {};
     const auto = { rel: cfg.autoApplyRelations !== false, scene: cfg.autoApplyScene !== false, items: cfg.autoApplyItems !== false, body: cfg.autoApplyBody !== false, journal: cfg.autoApplyJournal !== false, place: cfg.autoApplyPlace !== false, know: cfg.autoApplyKnow !== false };
-    // повторный разбор того же ответа (кнопка, перегенерация): прежние автоматические правки от него сначала снимаются,
-    // чтобы изменения не удваивались и состав кадра считался от состояния до этого ответа
-    if (cfg.relations && auto.rel) s.revertAt(index, 'rel');
-    if (cfg.relations && auto.rel) s.revertAt(index, 'moment');
-    if (cfg.journal && auto.journal) s.revertAt(index, 'quest');
-    if (cfg.scene && auto.scene) s.revertAt(index, 'cast');
-    if (cfg.items && auto.items) s.revertAt(index, 'item');
-    if (cfg.body && auto.body) s.revertAt(index, 'body');
-    if (cfg.place && auto.place) s.revertAt(index, 'place');
-    if (cfg.know && auto.know) s.revertAt(index, 'know');
-    let info = s.get();
+    // повторный разбор того же ответа (кнопка, перегенерация): модель получает состояние без прежних автоматических правок
+    // от него, но снимаются они только вместе с записью новых. Запрос упал или результат отброшен, значит прежнее остаётся.
+    const autoOf = { scene: auto.scene, relations: auto.rel, journal: auto.journal, items: auto.items, body: auto.body, place: auto.place, know: auto.know };
+    const replaced = Object.keys(TASK_OWNS).filter(t => cfg[t] && autoOf[t]);
+    const done = new Set();                   // задачи, чьи прежние правки уже заменены
+    const before = () => s.preview(ownedBy(replaced.filter(t => !done.has(t)), index));
+    let info = before();
     const key = currentKey();
     const raw = String(message.mes ?? '');
     const text = storyText(raw);                       // без блока <rp_preflight>: он даёт ложные срабатывания
@@ -188,24 +219,36 @@ export function startChronicle(deps) {
     const watch = FEATURES.secrets && FEATURES.eye && cfg.know ? eyeWatch(info, text) : null;
     if (watch) {
       if (!tasks.includes('know')) tasks.push('know');
-      if (!findWatcher(info.people, watch.watcherName)) { s.addPerson(watch.watcherName); info = s.get(); }
+      if (!findWatcher(info.people, watch.watcherName)) { s.addPerson(watch.watcherName); info = before(); }
     }
-    if (!tasks.length) { note = `Ответ ${index + 1}: фильтры не нашли, что записывать.`; error = ''; trace(index, { state: 'пусто', why: 'фильтры не нашли, что записывать' }); notify(); return true; }
-    busy = true; error = ''; note = `Разбираю ответ ${index + 1}: ${tasks.map(t => TASK_RU[t]).join(', ')}…`; notify();
+    if (!tasks.length) { note = `Ответ ${index + 1}: фильтры не нашли, что записывать.`; error = ''; trace(index, { state: 'пусто', why: 'фильтры не нашли, что записывать' }); return true; }
+    error = ''; note = `Разбираю ответ ${index + 1}: ${tasks.map(t => TASK_RU[t]).join(', ')}…`; notify();
     trace(index, { state: 'идёт', h: textHash(raw), tasks: tasks.map(t => TASK_RU[t]), eye: watch ? (watch.sure ? 'в кадре' : 'упомянуто') : '' });
     const started = Date.now();
-    const fresh = [];
+    const left = [];
     const failures = [];
+    const failed = new Set();
+    let eyeDone = false;                      // модель сама вернула наблюдение Ока
     let applied = 0;
     const plan = planRequests(tasks, cfg.requestMode ?? 'grouped');
     requestsMade = 0;
     for (const group of plan) {
       let results = {};
       try { results = await askGroup(group, info, text, userTextBefore(index)); requestsMade += 1; }
-      catch (e) { failures.push(`${group.map(t => TASK_RU[t]).join('+')}: ${e?.message ?? e}`); }
-      for (const task of group) {
+      catch (e) { failures.push(`${group.map(t => TASK_RU[t]).join('+')}: ${e?.message ?? e}`); for (const t of group) failed.add(t); }
+      // проверка до любой записи: пока модель думала, могли сменить чат или переписать ответ
+      const sameChat = currentKey() === key;
+      if (!sameChat || String(ctx().chat?.[index]?.mes ?? '') !== raw) {
+        if (sameChat) { note = 'Ответ изменился во время разбора, результат отброшен.'; trace(index, { state: 'отброшен', why: 'ответ изменился во время разбора' }); }
+        return false;
+      }
+      const answered = group.filter(t => results[t]);
+      const swap = answered.filter(t => autoOf[t]);
+      s.revertWhere(ownedBy(swap, index));
+      for (const t of swap) done.add(t);
+      const fresh = [];
+      for (const task of answered) {
         const got = results[task];
-        if (!got) continue;
         if (task === 'scene' && auto.scene) {
           // состав кадра применяется сразу: следующие задачи уже видят, кто рядом
           for (const p of got) {
@@ -215,16 +258,11 @@ export function startChronicle(deps) {
           const named = new Set(got.filter(p => p.kind === 'newperson').map(p => p.name.toLowerCase()));
           const rest = (got.candidates ?? []).filter(w => !named.has(w.toLowerCase()));
           if (rest.length) s.bumpSeen(rest);                      // проверенные слова, не ставшие героями, больше не тревожат
-          info = s.get();
         } else fresh.push(...got);
       }
-      if (currentKey() !== key || String(ctx().chat?.[index]?.mes ?? '') !== raw) { busy = false; note = 'Ответ изменился во время разбора, результат отброшен.'; trace(index, { state: 'отброшен', why: 'ответ изменился во время разбора' }); notify(); return false; }
-    }
-    const left = [];
-    const ranTasks = tasks.slice();
-    let eyeDone = fresh.some(p => p.kind === 'know' && p.watch);        // модель сама вернула наблюдение Ока
-    for (const p of fresh) {
-      try {
+      if (fresh.some(p => p.kind === 'know' && p.watch)) eyeDone = true;
+      for (const p of fresh) {
+        try {
         if (p.kind === 'rel' && auto.rel) { if (s.applyRelChange({ ...p, at: index })) applied += 1; }
         else if (p.kind === 'moment' && auto.rel) { if (s.applyMoment({ ...p, at: index })) applied += 1; }
         else if ((p.kind === 'entry' || p.kind === 'lead') && auto.journal) { if (s.applyJournalChange({ ...p, at: index })) applied += 1; }
@@ -233,11 +271,15 @@ export function startChronicle(deps) {
         else if (p.kind === 'body' && auto.body) { if (s.applyBodyChange({ ...p, at: index })) applied += 1; }
         else if (p.kind === 'item' && auto.items) { if (s.applyItemChange({ ...p, at: index })) applied += 1; }
         else left.push(p);
-      } catch (e) { report('автоприменение', e); left.push(p); }
+        } catch (e) { report('автоприменение', e); left.push(p); }
+      }
+      info = before();
     }
+    const ranTasks = tasks.slice();
     // Око отмечено в кадре, а модель наблюдения не вернула (или запрос не удался): записываем сказанное игроком, чтобы запись не потерялась
     let eyeNote = '';
-    if (watch?.sure && cfg.know && auto.know) {
+    const eyeKept = failed.has('know') && s.get().relations.log.some(ownedBy(['know'], index));
+    if (watch?.sure && cfg.know && auto.know && !eyeKept) {
       if (eyeDone) eyeNote = ' · Око: записано';
       else {
         try {
@@ -251,13 +293,10 @@ export function startChronicle(deps) {
     } else if (watch && !watch.sure) eyeNote = eyeDone ? ' · Око: записано' : ' · Око упомянуто, но модель не сочла его рядом';
     // новые предложения этого ответа заменяют старые от него же (свайп, повторный запуск)
     proposals = [...proposals.filter(p => p.at !== index), ...left.map(p => ({ ...p, id: `p${++serial}`, at: index }))];
-    busy = false;
     runs.set(index, { tasks: ranTasks.map(t => TASK_RU[t]), requests: requestsMade, applied, pending: left.length, ms: Date.now() - started, error: failures.join('; '), at: Date.now() });
     error = failures.join('; ');
     trace(index, { state: failures.length ? 'с ошибкой' : 'готово', applied, pending: left.length, requests: requestsMade, ms: Date.now() - started, error: failures.join('; ').slice(0, 300), eye: eyeNote.replace(/^ · /, '') || undefined });
     note = `Ответ ${index + 1}: применено ${applied}, ждёт решения ${left.length} (${((Date.now() - started) / 1000).toFixed(1)} с)${eyeNote}`;
-    notify();
-    if (queued) { const next = queued; queued = null; run(next.index, { force: next.force }); }
     return true;
   }
 
@@ -351,7 +390,13 @@ export function startChronicle(deps) {
   on('MESSAGE_EDITED', index => guardedRollback('правка', index));
   on('MESSAGE_DELETED', length => { const from = Number(length) || (ctx().chat?.length ?? 0); trace(from, { rollback: `удаление сообщений с № ${from}` }); rollback(() => scene().revertFrom(from)); });
   on('CHAT_CHANGED', () => {
-    if (currentKey() !== chatKey) { chatKey = currentKey(); proposals = []; note = ''; error = ''; queued = null; notify(); }
+    if (currentKey() === chatKey) return;
+    chatKey = currentKey(); proposals = []; note = ''; error = ''; queued = null;
+    // запись «идёт» без самого разбора (ушли из чата, перезагрузили страницу) так и осталась бы навсегда
+    for (const row of ctx().chatMetadata?.sceneJournalRuns ?? []) {
+      if (row.state === 'идёт' && !busyHere()) trace(row.index, { state: 'отброшен', why: 'разбор прерван: сменили чат или перезагрузили страницу' });
+    }
+    notify();
   });
   chatKey = currentKey();
 

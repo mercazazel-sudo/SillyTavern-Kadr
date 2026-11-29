@@ -3,14 +3,13 @@
  * фото, блок для рассказчика по правилам «когда слать» и вырезание заменённых записей лорбука.
  * Окна читают shared.cards.get() и вызывают действия.
  */
-import { report } from './guard.js';
+import { report, pinChat } from './guard.js';
 import { generate, auxReady } from './llm.js';
 import { wikiOf, splitSections } from './core/wiki.js';
 import { buildSectionRequest, parseSectionReply, buildHeadRequest, parseHeadReply, planBlocks, headHash, sectionHash, titleHash, RU_LIMITS } from './core/translate.js';
 import { storyText } from './core/story.js';
 import {
-  normalizeLibrary, ctxKeys, cardsFromBook, cardFromWholeBook, sameCharacter, mentionedIn, selectSections, buildCardsBlock, sheetEntryTest, estimateTokens, matchPerson, cardNames, KIND_IDS, WHEN_IDS, kindOfTitle, KINDS,
-} from './core/cards.js';
+  normalizeLibrary, ctxKeys, cardsFromBook, cardFromWholeBook, sameCharacter, mentionedIn, selectSections, buildCardsBlock, sheetEntryTest, estimateTokens, matchPerson, cardNames, KIND_IDS, WHEN_IDS, kindOfTitle, KINDS, mergeBookCards, mergeCardsInto } from './core/cards.js';
 
 const PROMPT_KEY = 'sceneJournal-cards';
 const IN_CHAT = 1;
@@ -155,31 +154,8 @@ export function startCards(deps) {
     return id;
   };
   const removeCard = id => { mutateLib(lib => { lib.cards = lib.cards.filter(c => c.id !== id); }); };
-  /** Объединяет дубль в основную карточку: разделы (одинаковые пропускаются), псевдонимы, фото; имя берётся более полное. В этом чате дубль заменяется основной. */
-  const mergeCards = (keepId, dropId) => {
-    if (keepId === dropId) return false;
-    let ok = false;
-    mutateLib(lib => {
-      const keep = lib.cards.find(c => c.id === keepId), drop = lib.cards.find(c => c.id === dropId);
-      if (!keep || !drop) return;
-      const words = n => String(n).trim().split(/\s+/).length;
-      const [fullName, shortName] = words(drop.name) > words(keep.name) ? [drop.name, keep.name] : [keep.name, drop.name];
-      keep.name = fullName;
-      keep.aliases = [...new Set([...(keep.aliases ?? []), ...(drop.aliases ?? []), ...(sameName(shortName, fullName) ? [] : [shortName])].filter(a => !sameName(a, fullName)))];
-      for (const s of drop.sections ?? []) {
-        const twin = keep.sections.find(x => sameName(x.title, s.title));
-        if (twin && String(twin.text).trim() === String(s.text).trim()) continue;
-        let sid = s.id, n = 1;
-        while (keep.sections.some(x => x.id === sid)) sid = `${s.id}m${n++}`;
-        keep.sections.push({ ...s, id: sid, title: twin ? `${s.title} (из «${drop.name}»)` : s.title });
-      }
-      if (!keep.image && drop.image) keep.image = drop.image;
-      if (drop.tier === 'main') keep.tier = 'main';
-      lib.cards = lib.cards.filter(c => c.id !== dropId);
-      ok = true;
-    });
-    return ok;
-  };
+  /** Объединяет дубль в основную карточку (правила у mergeCardsInto). Возвращает { ok } или { ok: false, reason }. */
+  const mergeCards = (keepId, dropId) => mutateLib(lib => mergeCardsInto(lib, keepId, dropId));
   const updateCard = (id, patch) => mutateLib(lib => {
     const c = lib.cards.find(x => x.id === id);
     if (!c) return;
@@ -236,6 +212,7 @@ export function startCards(deps) {
     const first = library().cards.find(c => c.id === id);
     if (!first) return { done: 0, failed: 0 };
     const blocks = translatePlan(id, opts).blocks;
+    const pin = pinChat();
     tr = { id, done: 0, total: blocks.length, title: '', stop: false };
     let done = 0, failed = 0, fatal = '';
     notify();
@@ -253,6 +230,7 @@ export function startCards(deps) {
             const src = { lead: w.lead, tagline: w.tagline, facts: w.facts, titles: arts.map(s => ({ id: s.id, title: s.title })) };
             if (!src.lead && !src.tagline && !src.facts.length && !src.titles.length) { tr.done += 1; continue; }
             const got = parseHeadReply(await generate(ctx(), settings.aux, buildHeadRequest(src), options), src.facts.length, src.titles.length);
+            pin();                                          // у веток одного чата id карточек совпадают
             if (!got) { failed += 1; } else {
               const hash = headHash(w);
               mutateRu(id, ru => {
@@ -266,6 +244,7 @@ export function startCards(deps) {
             const s = card.sections.find(x => x.id === b.id);
             if (!s || !String(s.text ?? '').trim()) { tr.done += 1; continue; }
             const got = parseSectionReply(await generate(ctx(), settings.aux, buildSectionRequest({ title: s.title, text: s.text }), options), s.title);
+            pin();
             if (!got) { failed += 1; } else {
               const hash = sectionHash(s);
               mutateRu(id, ru => { ru.sections[s.id] = { title: got.title, text: got.text, h: hash }; });
@@ -355,34 +334,19 @@ export function startCards(deps) {
     const lib = library();
     return found.map(c => ({ name: c.name, sections: c.sections.length, chars: c.sections.reduce((n, s) => n + s.text.length, 0), exists: lib.cards.some(x => sameCharacter(x.name, c.name)), single: c.sections.length === 1 && c.sections[0].title === 'Описание' }));
   }
-  /** Вливает найденные карточки в библиотеку: новые добавляются, у существующих обновляются тексты одноимённых разделов. */
-  const mergeFound = (lib, found) => {
-    let created = 0, updated = 0;
-    for (const c of found) {
-      const have = lib.cards.find(x => sameCharacter(x.name, c.name));
-      if (!have) { lib.cards.push({ id: newId(), name: c.name, tier: c.tier ?? 'main', aliases: [...(c.aliases ?? [])], image: '', source: c.source, sections: c.sections.map((s, i) => ({ id: `s${i + 1}`, ...s })) }); created += 1; continue; }
-      for (const s of c.sections) {
-        const mine = have.sections.find(x => sameName(x.title, s.title));
-        // одноимённый раздел обновляется только из того же лорбука; из другого лорбука он не перезаписывается (первый источник главнее)
-        if (mine) { if (!have.source?.book || have.source.book === c.source.book) { mine.text = s.text; mine.keys = [...new Set([...(mine.keys ?? []), ...(s.keys ?? [])])].slice(0, 16); mine.ctx = [...new Set([...(mine.ctx ?? []), ...(s.ctx ?? [])])].slice(0, 8); } }
-        else if (have.sections.length < 24) have.sections.push({ id: `s${Date.now().toString(36)}${have.sections.length}`, ...s });
-      }
-      if (!have.source) have.source = c.source;
-      if (c.tier === 'main') have.tier = 'main';
-      for (const al of [c.name, ...(c.aliases ?? [])]) if (!sameName(al, have.name) && !have.aliases.some(x => sameName(x, al)) && have.aliases.length < 12) have.aliases.push(al);
-      updated += 1;
-    }
-    return { created, updated };
-  };
+  const mergeFound = (lib, found) => mergeBookCards(lib, found, newId);
+  const keptNote = result => (result.kept ? ` Ваш текст в ручных анкетах (${result.kept}) не тронут, добавлены только недостающие разделы.` : '');
   /**
-   * Переносит карточки из лорбука в библиотеку. names: какие брать (пусто = все). Существующая карточка обновляется:
-   * разделы с тем же названием получают новый текст, свои правила, псевдонимы и фото остаются, новые разделы добавляются.
+   * Переносит карточки из лорбука в библиотеку. names: какие брать (пусто = все). Свои правила, псевдонимы и фото остаются,
+   * новые разделы добавляются; что делается с текстом одноимённых разделов, описано у mergeBookCards.
    */
   async function importBook(name, names = []) {
+    const pin = pinChat();
     const found = (await loadBook(name, true)).filter(c => !names.length || names.some(n => sameName(n, c.name)));
+    pin();
     let result = { created: 0, updated: 0 };
     mutateLib(lib => { result = mergeFound(lib, found); });
-    note = `Из «${name}»: новых карточек ${result.created}, обновлено ${result.updated}.`;
+    note = `Из «${name}»: новых карточек ${result.created}, обновлено ${result.updated}.${keptNote(result)}`;
     notify();
     return result;
   }
@@ -398,7 +362,9 @@ export function startCards(deps) {
   }
   /** Отдельные записи лорбука становятся карточками людей: picks = [{ uid, name, tier }]. Полное название записи уходит в псевдонимы. */
   async function importEntries(book, picks) {
+    const pin = pinChat();
     const entries = await loadEntries(book);
+    pin();
     const byUid = new Map(entries.map(e => [String(e.uid), e]));
     const found = [];
     for (const p of picks) {
@@ -420,18 +386,21 @@ export function startCards(deps) {
     }
     let result = { created: 0, updated: 0 };
     mutateLib(lib => { result = mergeFound(lib, found); });
-    note = `Из «${book}»: новых карточек ${result.created}, обновлено ${result.updated}.`;
+    note = `Из «${book}»: новых карточек ${result.created}, обновлено ${result.updated}.${keptNote(result)}`;
     notify();
     return result;
   }
   /** Лорбук целиком об одном персонаже: все записи становятся разделами одной карточки. */
   async function importBookAsOne(name, cardName = '') {
-    const card = cardFromWholeBook(await loadEntries(name), name, cardName || name);
+    const pin = pinChat();
+    const entries = await loadEntries(name);
+    pin();
+    const card = cardFromWholeBook(entries, name, cardName || name);
     if (!card.sections.length) throw new Error('В лорбуке нет записей с текстом.');
     card.source.whole = true;
     let result = { created: 0, updated: 0 };
     mutateLib(lib => { result = mergeFound(lib, [card]); const have = lib.cards.find(x => sameCharacter(x.name, card.name)); if (have?.source?.book === name) have.source.whole = true; });
-    note = `Из «${name}»: одна карточка «${card.name}», разделов ${card.sections.length}${card.skipped ? ` (ещё ${card.skipped} записей не влезло)` : ''}.`;
+    note = `Из «${name}»: одна карточка «${card.name}», разделов ${card.sections.length}${card.skipped ? ` (ещё ${card.skipped} записей не влезло)` : ''}.${keptNote(result)}`;
     notify();
     return { ...result, sections: card.sections.length, skipped: card.skipped };
   }
@@ -440,6 +409,7 @@ export function startCards(deps) {
     const books = [...new Set(library().cards.map(c => c.source?.book).filter(Boolean))];
     let updated = 0;
     const skipped = [];
+    const pin = pinChat();
     for (let i = 0; i < books.length; i++) {
       onProgress(i + 1, books.length, books[i]);
       let found;
@@ -448,7 +418,8 @@ export function startCards(deps) {
         const wholes = library().cards.filter(c => c.source?.book === books[i] && c.source.whole);
         found = wholes.length ? [] : await loadBook(books[i], true);
         for (const w of wholes) found.push(cardFromWholeBook(await loadEntries(books[i]), books[i], w.name));
-      } catch { skipped.push(books[i]); continue; }
+      } catch { pin(); skipped.push(books[i]); continue; }
+      pin();
       const mine = library().cards;
       found = found.filter(c => mine.some(x => sameCharacter(x.name, c.name)));
       let result = { updated: 0 };
@@ -465,16 +436,18 @@ export function startCards(deps) {
     const names = [...bookNames()].sort((a, b) => Number(/персонаж|persona/i.test(b)) - Number(/персонаж|persona/i.test(a)));
     const all = [];
     const withCards = [];
+    const pin = pinChat();
     for (let i = 0; i < names.length; i++) {
       onProgress(i + 1, names.length, names[i]);
       try {
         const found = await loadBook(names[i]);
         if (found.length) { all.push(...found); withCards.push(`${names[i]} (${found.length})`); }
       } catch { /* книга не открылась: идём дальше */ }
+      pin();
     }
     let result = { created: 0, updated: 0 };
     mutateLib(lib => { result = mergeFound(lib, all); });
-    note = `Просмотрено лорбуков: ${names.length}. Новых карточек: ${result.created}, обновлено: ${result.updated}.`;
+    note = `Просмотрено лорбуков: ${names.length}. Новых карточек: ${result.created}, обновлено: ${result.updated}.${keptNote(result)}`;
     notify();
     return { ...result, books: names.length, withCards };
   }
@@ -495,8 +468,10 @@ export function startCards(deps) {
   async function importMinor(keys) {
     const want = new Set(keys);
     let created = 0;
+    const pin = pinChat();
     for (const book of [...new Set(keys.map(k => k.split('|')[0]))]) {
       const found = (await loadBook(book, true)).filter(c => c.tier === 'minor' && want.has(`${book}|${c.name}`));
+      pin();
       mutateLib(lib => { for (const c of found) if (!lib.cards.some(x => sameCharacter(x.name, c.name))) { lib.cards.push({ id: newId(), name: c.name, tier: 'minor', aliases: [...(c.aliases ?? [])], image: '', source: c.source, sections: c.sections.map((s, i) => ({ id: `s${i + 1}`, ...s })) }); created += 1; } });
     }
     note = `Второстепенных добавлено: ${created}.`;
@@ -523,6 +498,7 @@ export function startCards(deps) {
   async function setImage(id, file) {
     const card = library().cards.find(c => c.id === id);
     if (!card || !file) return false;
+    const pin = pinChat();
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, 640 / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement('canvas');
@@ -533,6 +509,7 @@ export function startCards(deps) {
     if (!response.ok) throw new Error(`Не удалось сохранить фото: HTTP ${response.status}`);
     const { path } = await response.json();
     const clean = `/${String(path ?? '').replace(/^\/+/, '')}`;
+    pin();
     updateCard(id, { image: clean });
     return true;
   }

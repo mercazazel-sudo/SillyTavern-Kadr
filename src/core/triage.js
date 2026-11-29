@@ -44,14 +44,22 @@ const NAME_ONLY = /^\p{Lu}[\p{L}'’.]*(?:\s+\p{Lu}[\p{L}'’.]*){0,2}$/u;
 const LOCATED = /(?:is a (?:small |large |quiet )?(?:village|town|city|farm|place|building|tavern|inn)|is located|lies |situated|расположен|находится|это (?:деревня|город|таверна|ферма))/iu;
 const DIRECTIVE = /(?:^|\n)\s*(?:never|always|do not|don't|must|нельзя|никогда|всегда|не\s+(?:допускай|делай))/iu;
 
+/** Номер в начале названия («2. Казадор», «18) Дорога») к имени не относится. */
+const unnumbered = title => clip(title, 120).replace(/^\s*\d+\s*[.)\-–:]\s*/, '');
+// Темы разделов о персонаже: с заглавной и в одно слово они выглядят как имя («Похищение», «Романтика»).
+const TOPIC_WORD = /(?:^|[^\p{L}])(?:внешност|облик|одежд|характер|биограф|прошл|детств|романти|отношени|близост|интим|похищени|предложени|обряд|ритуал|сутки|привычк|манер|голос|динамик|appearance|outfit|personality|backstory|biography|childhood|romance|intimacy|relationship|ritual|habit)/iu;
 /** Оценка записи: { kind, conf } где conf от 0 до 3 (насколько уверенно по признакам). */
 export function heuristicKind(title, text = '') {
-  const t = clip(title, 120), body = String(text ?? '').slice(0, 900);
-  let person = 0, place = 0, other = 0;
-  if (NAME_ROLE.test(t) && !OTHER_WORD.test(t.split(/\s[-–—:]\s/)[0]) && !PLACE_WORD.test(t.split(/\s[-–—:]\s/)[0])) person += 3;
-  else if (NAME_ONLY.test(t) && !OTHER_WORD.test(t) && !PLACE_WORD.test(t) && t.split(' ').length <= 3) person += 1;
+  const t = unnumbered(title), body = String(text ?? '').slice(0, 900);
+  const head = t.split(/\s[-–—:]\s/)[0];
+  const topic = TOPIC_WORD.test(head);
+  let person = 0, place = 0, other = topic ? 2 : 0;
+  if (!topic && NAME_ROLE.test(t) && !OTHER_WORD.test(head) && !PLACE_WORD.test(head)) person += 3;
+  else if (!topic && NAME_ONLY.test(t) && !OTHER_WORD.test(t) && !PLACE_WORD.test(t) && t.split(' ').length <= 3) person += 1;
+  const named = person > 0;
   if (FIELD.test(body)) person += 2;
-  if (((body.match(PRONOUN) ?? []).length) >= 3) person += 1;
+  // одни местоимения ничего не говорят: тема о персонаже полна «он» и «его», но человеком не становится
+  if ((named || person > 0) && ((body.match(PRONOUN) ?? []).length) >= 3) person += 1;
   if (PLACE_WORD.test(t)) place += 2;
   if (LOCATED.test(body)) place += 2;
   if (OTHER_WORD.test(t)) other += 3;
@@ -66,7 +74,7 @@ export function heuristicKind(title, text = '') {
 
 /** Имя человека или места из названия записи: «Anna - Village Baker» → «Anna»; «The Late Grandfather» остаётся как есть. */
 export function nameFromTitle(title, kind = 'person') {
-  const t = clip(title, 120);
+  const t = unnumbered(title);
   if (kind === 'person') {
     const head = t.split(/\s[-–—:]\s/)[0].replace(/\s*\([^)]*\)\s*$/, '').trim();
     return clip(head || t, 80);

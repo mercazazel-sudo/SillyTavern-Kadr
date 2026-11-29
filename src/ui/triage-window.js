@@ -70,11 +70,14 @@ export function startTriageWindow(deps) {
     book = name; stage = 'scan'; note = ''; progress = 'Читаю записи…'; render();
     try {
       const r = await svc().scan(name, (i, n) => { progress = n ? `Спрашиваю вспомогательную модель: ${Math.min(i + 1, n)} из ${n}` : ''; if (stage === 'scan') render(); });
+      if (book !== name) return;                     // пока шёл разбор, сменили чат
       plan = r.plan;
-      note = r.modelUsed ? (r.failed ? `Часть записей модель не разобрала (${r.failed} пачек): они оценены по признакам.` : '') : 'Вспомогательная модель не подключена: записи оценены по названию и тексту. Проверьте список.';
+      note = r.modelUsed ? (r.failed ? `Часть записей модель не разобрала (${r.failed} пачек): они оценены по признакам.` : '')
+        : r.error ? `Вспомогательная модель не справилась (${r.error}) Записи оценены по названию и тексту. Проверьте список или запустите разбор ещё раз.`
+          : 'Вспомогательная модель не подключена: записи оценены по названию и тексту. Проверьте список.';
       tab = counts().person ? 'person' : counts().place ? 'place' : 'other';
       stage = 'plan';
-    } catch (error) { note = `Не вышло: ${error?.message ?? error}`; stage = 'pick'; }
+    } catch (error) { if (book !== name) return; note = `Не вышло: ${error?.message ?? error}`; stage = 'pick'; }
     render();
   }
 
@@ -116,10 +119,14 @@ export function startTriageWindow(deps) {
     render();
   }
 
+  const host = globalThis.SillyTavern.getContext();
+  const onChatChanged = () => { stage = 'pick'; plan = []; book = ''; note = ''; result = null; if (shell.isOpen) render(); };
+  host.eventSource.on(host.eventTypes.CHAT_CHANGED, onChatChanged);
   shared.ui = { ...(shared.ui ?? {}), openTriage: open, closeTriage: shell.close };
   return () => {
     win.removeEventListener('click', onClick);
     win.removeEventListener('change', onChange);
+    host.eventSource.removeListener(host.eventTypes.CHAT_CHANGED, onChatChanged);
     shell.destroy();
     if (shared.ui) { delete shared.ui.openTriage; delete shared.ui.closeTriage; }
   };

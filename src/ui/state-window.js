@@ -341,7 +341,13 @@ export function startStateWindow(deps) {
     const act = t.closest('[data-act]')?.dataset.act;
     if (act === 'close') return shell.close();
     if (act === 'togglecast') { showAllCast = !showAllCast; return render(); }
-    if (act === 'mergesuggest') { scene().mergePersons(selected, t.closest('[data-drop]').dataset.drop); return; }
+    if (act === 'mergesuggest') {
+      const dropId = t.closest('[data-drop]').dataset.drop;
+      const { people } = scene().get();
+      const keep = people.find(p => p.id === selected), drop = people.find(p => p.id === dropId);
+      if (keep && drop && window.confirm(`Объединить «${drop.name}» с «${keep.name}»? Всё, что связано с «${drop.name}», перейдёт к «${keep.name}».`)) scene().mergePersons(selected, dropId);
+      return;
+    }
     if (act === 'mergeinto') {
       const dropId = win.querySelector('#sj-mergewith')?.value;
       const info = scene().get();

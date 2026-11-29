@@ -12,6 +12,19 @@ const swapPair = (key, dropId, keepId) => {
   return x === y ? null : pairKey(x, y);
 };
 const swap = (id, dropId, keepId) => (id === dropId ? keepId : id);
+/** Складывает два списка записей, не повторяя одинаковый текст (у ран и состояний он в поле t). */
+const union = (mine = [], other = []) => {
+  const key = x => `${x.zone ?? ''}|${x.scaleId ?? ''}|${x.direction ?? ''}|${x.t ?? x.text ?? x.id}`;
+  const have = new Set((mine ?? []).map(key));
+  return [...(mine ?? []), ...(other ?? []).filter(x => !have.has(key(x)))];
+};
+/** Вливает вторую линию чувств той же пары в первую: своё главнее, недостающее добирается. Лишнее сверх лимитов срежет нормализация. */
+function absorbLine(line, other) {
+  line.scales = { ...(other.scales ?? {}), ...(line.scales ?? {}) };
+  for (const field of ['memories', 'tensions', 'factors']) line[field] = union(line[field], other[field]);
+  line.stage ||= other.stage ?? '';
+  line.goal ||= other.goal ?? '';
+}
 
 /** Возвращает { ok, moved } или { ok: false, reason }. */
 export function mergePeople(state, keepId, dropId) {
@@ -42,15 +55,19 @@ export function mergePeople(state, keepId, dropId) {
     state.cast = state.cast.filter(p => p.id !== dropId);
   }
 
-  // чувства: линии лишнего переходят к основному, повторы и «сам к себе» отбрасываются
-  const seen = new Set();
+  // чувства: линии лишнего переходят к основному; повторная линия вливается в его линию, «сам к себе» отбрасывается
+  const byPair = new Map();
   const lines = [];
-  for (const l of state.relations.lines.filter(x => x.from !== dropId && x.to !== dropId)) { seen.add(`${l.from}>${l.to}`); lines.push(l); }
+  for (const l of state.relations.lines.filter(x => x.from !== dropId && x.to !== dropId)) { byPair.set(`${l.from}>${l.to}`, l); lines.push(l); }
+  const own = new Map([...byPair].map(([key, l]) => [key, new Set(Object.keys(l.scales ?? {}))]));   // шкалы, что были у основного сами
   for (const l of state.relations.lines.filter(x => x.from === dropId || x.to === dropId)) {
     const from = swap(l.from, dropId, keepId), to = swap(l.to, dropId, keepId);
     const key = `${from}>${to}`;
-    if (from === to || seen.has(key)) continue;
-    seen.add(key); lines.push({ ...l, from, to }); moved += 1;
+    if (from === to) continue;
+    const have = byPair.get(key);
+    if (have) { absorbLine(have, l); continue; }
+    const line = { ...l, from, to };
+    byPair.set(key, line); lines.push(line); moved += 1;
   }
   state.relations.lines = lines;
   const hcSeen = new Set();
@@ -60,10 +77,39 @@ export function mergePeople(state, keepId, dropId) {
   });
   state.relations.triangles = state.relations.triangles.map(t => ({ ...t, centerId: swap(t.centerId, dropId, keepId), firstId: swap(t.firstId, dropId, keepId), secondId: swap(t.secondId, dropId, keepId) }))
     .filter(t => new Set([t.centerId, t.firstId, t.secondId]).size === 3);
-  for (const e of state.relations.log) { if (e.personId === dropId) e.personId = keepId; }
+
+  // общие воспоминания: те, что остались «с самим собой», теряют смысл
+  const goneShared = new Set();
+  state.relations.shared = (state.relations.shared ?? []).filter(r => {
+    if (!r.who?.includes(dropId)) return true;
+    r.who = [...new Set(r.who.map(id => swap(id, dropId, keepId)))];
+    if (r.who.length >= 2) return true;
+    goneShared.add(r.id); return false;
+  });
+
+  // журнал отмены. Записи «вошёл в кадр» лишнего убираются: их отмена после объединения выкинула бы основного.
+  state.relations.log = state.relations.log.filter(e => {
+    if (e.kind === 'cast' && e.personId === dropId) return false;
+    if (e.kind === 'moment' && goneShared.has(e.sharedId)) return false;
+    if (e.personId === dropId) e.personId = keepId;
+    if (e.kind === 'rel' && (e.fromId === dropId || e.toId === dropId)) {
+      e.fromId = swap(e.fromId, dropId, keepId); e.toId = swap(e.toId, dropId, keepId);
+      // шкала лишнего не взята (у основного своя): отмена вычла бы то, что не прибавлялось
+      if (e.fromId === e.toId || own.get(`${e.fromId}>${e.toId}`)?.has(e.scale)) return false;
+    }
+    if (e.kind === 'item') for (const item of e.before ?? []) if (item.ownerId === dropId) item.ownerId = keepId;
+    if (e.kind === 'moment' && e.removed?.who) e.removed.who = [...new Set(e.removed.who.map(id => swap(id, dropId, keepId)))];
+    if (e.kind === 'know' && e.meet) e.meet = Object.fromEntries(Object.entries(e.meet).map(([key, v]) => [swapPair(key, dropId, keepId), v]).filter(([key]) => key));
+    return true;
+  });
 
   // тело, вещи
-  if (state.bodies[dropId]) { if (!state.bodies[keepId]) state.bodies[keepId] = state.bodies[dropId]; delete state.bodies[dropId]; }
+  if (state.bodies[dropId]) {
+    const mine = state.bodies[keepId], other = state.bodies[dropId];
+    if (!mine) state.bodies[keepId] = other;
+    else { mine.wounds = union(mine.wounds, other.wounds); mine.conds = union(mine.conds, other.conds); mine.mood ??= other.mood; }
+    delete state.bodies[dropId];
+  }
   for (const item of state.inventory) if (item.ownerId === dropId) item.ownerId = keepId;
   if (state.outfits?.[dropId]) { state.outfits[keepId] = { ...state.outfits[dropId], ...(state.outfits[keepId] ?? {}) }; delete state.outfits[dropId]; }   // комплекты лишнего достаются основному
 

@@ -28,7 +28,7 @@ function normNodes(raw, { chat = false } = {}) {
 }
 export const emptyLibrary = () => ({ nodes: [] });
 export const normalizeLibrary = raw => ({ nodes: normNodes(raw?.nodes) });
-export const emptyMap = () => ({ current: '', nodes: [], over: {}, off: [], loreOff: [], seen: [], pin: [] });
+export const emptyMap = () => ({ current: '', nodes: [], over: {}, off: [], loreOff: [], seen: [], pin: [], links: [] });
 /** Слой чата: текущее место, места этого чата, приметы и перемены поверх мест библиотеки. */
 export function normalizeMap(raw) {
   const over = {};
@@ -42,7 +42,7 @@ export function normalizeMap(raw) {
   const loreOff = [...new Set((Array.isArray(raw?.loreOff) ? raw.loreOff : []).map(x => clip(x, 200)).filter(Boolean))].slice(0, 400);
   // seen: места, где герои бывали (отметка на дереве); pin: закреплённые, показываются выше дерева
   const ids = v => [...new Set((Array.isArray(v) ? v : []).map(x => clip(x, 64)).filter(Boolean))].slice(0, LIMITS.nodes);
-  return { current: clip(raw?.current, 64), nodes: normNodes(raw?.nodes, { chat: true }), over, off, loreOff, seen: ids(raw?.seen), pin: ids(raw?.pin) };
+  return { current: clip(raw?.current, 64), nodes: normNodes(raw?.nodes, { chat: true }), over, off, loreOff, seen: ids(raw?.seen), pin: ids(raw?.pin), links: normalizeLinks(raw?.links) };
 }
 
 export const allNodes = (lib, map) => [...lib.nodes, ...map.nodes.map(n => ({ ...n, local: true }))];
@@ -196,7 +196,8 @@ export function mergePlaceFile(lib, file) {
     const have = nodes.find(n => n.id === id);
     if (kind === 'folder') { same += 1; continue; }
     const before = JSON.stringify([have.aliases, have.traits, have.description, have.type ?? '', have.danger === true, have.parentId, have.image]);
-    Object.assign(have, next);
+    // пустое в файле не стирает заполненное; «опасно» меняется, только если в файле это сказано явно
+    Object.assign(have, Object.fromEntries(Object.entries(next).filter(([field, value]) => (field === 'danger' ? typeof f.danger === 'boolean' : value.length > 0))));
     if (parentId) have.parentId = parentId;
     if (image && !have.image) have.image = image;              // свою картинку не затираем, пустое место получает картинку из файла
     if (JSON.stringify([have.aliases, have.traits, have.description, have.type ?? '', have.danger === true, have.parentId, have.image]) === before) same += 1; else updated += 1;
@@ -208,6 +209,14 @@ export function mergePlaceFile(lib, file) {
 
 
 // ---------- записи лорбука, привязанные к местам ----------
+/**
+ * Привязки после импорта файла: пришедшие заменяют прежние с тем же названием записи из той же книги.
+ * Сделанные вручную остаются и при совпадении главнее (normalizeLinks берёт первую из одинаковых).
+ */
+export function mergePlaceLinks(old, incoming) {
+  const replaced = l => l?.how !== 'вручную' && incoming.some(n => n.entry === l?.entry && (!n.book || !l.book || n.book === l.book));
+  return [...(Array.isArray(old) ? old : []).filter(l => !replaced(l)), ...incoming];
+}
 /** Правила «когда слать»: here — герои в этом месте; inside — в нём или внутри него; here_or_keys — здесь, а вне места работают ключи лорбука; keys — только ключи (как в лорбуке); never — не слать. */
 export const LORE_WHEN = Object.freeze(['here', 'inside', 'here_or_keys', 'keys', 'never']);
 export const LORE_WHEN_RU = Object.freeze({ here: 'когда герои здесь', inside: 'здесь и внутри', here_or_keys: 'здесь или по ключам', keys: 'по ключам', never: 'никогда' });
@@ -224,6 +233,14 @@ export function normalizeLinks(raw) {
     seen.add(k); out.push(item);
   }
   return out.slice(0, 600);
+}
+/**
+ * Привязки, действующие в этом чате: свои (к местам чата, лежат в map.links) и общие из настроек. Берутся только те, чьё место
+ * здесь есть: прежние версии писали привязки к местам чата в общий список, и в других чатах они действовать не должны.
+ */
+export function chatLinks(globalLinks, nodes, map) {
+  const here = new Set(nodes.map(n => n.id));
+  return normalizeLinks([...(map.links ?? []), ...normalizeLinks(globalLinks)].filter(l => here.has(l?.placeId)));
 }
 /** Включена ли привязка в этом чате: у места не выключена карточка и сама запись не выключена. */
 export const loreEnabled = (link, map) => !(map.off ?? []).includes(link.placeId) && !(map.loreOff ?? []).includes(loreKey(link));

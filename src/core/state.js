@@ -7,6 +7,7 @@ import { normalizeInventory } from './inventory.js';
 import { normalizeOutfits } from './gear.js';
 import { normalizeMap, emptyMap } from './places.js';
 import { CALENDARS, yearLength } from './calendars.js';
+import { resolveTime } from './clock.js';
 import { KIND_IDS, CLIMATE_IDS } from './weather.js';
 import { clampLevel } from './tension.js';
 import { cleanLetter } from './letter.js';
@@ -85,6 +86,19 @@ function cleanEvent(raw, calendarId) {
   return { type: raw.type, at, minutes };
 }
 
+const TIMELINE_LIMIT = 2000;
+/**
+ * Лента не растёт без конца: самые старые события вливаются в опорную точку, поэтому часы от обрезки не сбиваются.
+ * Из убранного остаётся только последнее напряжение, если новее его в ленте нет.
+ */
+function foldTimeline(calendar, start, events) {
+  if (events.length <= TIMELINE_LIMIT) return { start, timeline: events };
+  const cut = events.length - TIMELINE_LIMIT + 1;           // одно место про запас под напряжение
+  const old = events.slice(0, cut), rest = events.slice(cut);
+  const tension = rest.some(e => e.type === 'tension') ? null : old.findLast(e => e.type === 'tension');
+  return { start: resolveTime({ calendar, start, timeline: old }, Infinity), timeline: tension ? [tension, ...rest] : rest };
+}
+
 /** Приводит то, что лежит в метаданных чата, к рабочему виду; всё лишнее и кривое отбрасывается. */
 export function normalizeState(raw, fallbackCalendar = 'harptos') {
   const base = defaultState(CALENDARS[raw?.calendar] ? raw.calendar : fallbackCalendar);
@@ -100,12 +114,13 @@ export function normalizeState(raw, fallbackCalendar = 'harptos') {
   // день, который считается первым днём истории (счётчик «Д1, Д2, Д3…»); по умолчанию это дата начала чата
   const d1Year = int(raw.dayOne?.year, NaN), d1Doy = int(raw.dayOne?.doy, NaN);
   const dayOneOk = Number.isFinite(d1Year) && Number.isFinite(d1Doy) && d1Doy >= 1 && d1Doy <= yearLength(cal, d1Year);
+  const time = foldTimeline(base.calendar, start, (Array.isArray(raw.timeline) ? raw.timeline : []).map(e => cleanEvent(e, base.calendar)).filter(Boolean));
   return {
     v: SCHEMA,
     calendar: base.calendar,
-    start,
+    start: time.start,
     dayOne: dayOneOk ? { year: d1Year, doy: d1Doy } : { year: start.year, doy: start.doy },
-    timeline: (Array.isArray(raw.timeline) ? raw.timeline : []).map(e => cleanEvent(e, base.calendar)).filter(Boolean).slice(-2000),
+    timeline: time.timeline,
     place: typeof raw.place === 'string' ? raw.place.slice(0, 400) : '',
     climate: CLIMATE_IDS.includes(raw.climate) ? raw.climate : 'temperate',
     letter: cleanLetter(raw.letter),

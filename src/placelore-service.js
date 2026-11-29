@@ -1,12 +1,12 @@
 /**
- * Служба «записи лорбука у мест». Читает тексты записей, которые привязаны к местам (settings.placeLinks), и:
+ * Служба «записи лорбука у мест». Читает тексты записей, которые привязаны к местам (действующие в этом чате: info.placeLinks), и:
  *   1. отдаёт их сервису обстановки, чтобы блок рассказчику получал привязанные записи текущего места (core/places.js: placeLoreLines);
  *   2. убирает из того, что отправляет сама Таверна, записи, которые мы шлём сами или которые выключены, чтобы они не пришли дважды
  *      (тот же приём, что у анкет: событие WORLDINFO_ENTRIES_LOADED).
  * Читаются только лорбуки, привязанные к этому чату и персонажу (как у анкет и секретов). Если текста записи нет, её у Таверны не отнимаем.
  */
 import { report } from './guard.js';
-import { normalizeLinks, loreStripped, loreEnabled } from './core/places.js';
+import { loreStripped, loreEnabled } from './core/places.js';
 
 const norm = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim();
 
@@ -26,9 +26,10 @@ export function startPlaceLore(deps) {
     if (busy) { again = true; return state; }
     busy = true;
     try {
-      const links = normalizeLinks(settings.placeLinks);
+      const info = scene()?.get();
+      const links = info?.hasChat ? info.placeLinks : [];
       cache.clear(); anyBook.clear();
-      if (!links.length || !scene()?.get().hasChat) { state = { at: Date.now(), books: 0, found: 0, wanted: links.length, error: '' }; return state; }
+      if (!links.length) { state = { at: Date.now(), books: 0, found: 0, wanted: links.length, error: '' }; return state; }
       const bound = shared.cards?.boundBooks ? await shared.cards.boundBooks() : [];
       const everything = ctx().getWorldInfoNames?.() ?? [];
       const names = bound === null ? everything : everything.filter(n => bound.includes(n));
@@ -84,10 +85,10 @@ export function startPlaceLore(deps) {
     try {
       if (!settings.enabled) return;
       if (settings.sendPlaces === false) return;
-      const links = normalizeLinks(settings.placeLinks);
-      if (!links.length) return;
       const info = scene()?.get();
       if (!info?.hasChat) return;
+      const links = info.placeLinks;
+      if (!links.length) return;
       const map = info.state.map, nodes = info.placeNodes;
       for (const list of Object.values(lists ?? {})) {
         if (!Array.isArray(list)) continue;
@@ -102,9 +103,10 @@ export function startPlaceLore(deps) {
     } catch (error) { report('вырезание привязанных записей лорбука', error); }       // при ошибке ничего не вырезаем
   });
   on('CHAT_CHANGED', () => { refresh(); });
-  let sig = JSON.stringify(settings.placeLinks ?? []);
-  const unsubscribe = scene()?.subscribe(() => {
-    const now = JSON.stringify(settings.placeLinks ?? []);
+  const linksOf = info => JSON.stringify(info?.placeLinks ?? []);
+  let sig = linksOf(scene()?.get());
+  const unsubscribe = scene()?.subscribe(info => {
+    const now = linksOf(info);
     if (now !== sig) { sig = now; refresh(); }                                          // после импорта мест
   });
   refresh();

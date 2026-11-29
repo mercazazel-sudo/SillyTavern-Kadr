@@ -20,7 +20,7 @@ import { inventoryLines as buildInventoryLines, normalizeInventory, applyItemOp,
 import { mergePeople } from './core/merge-people.js';
 import { purgePerson } from './core/purge-person.js';
 import { findAcrossScripts } from './core/names.js';
-import { normalizeLibrary as normalizePlaceLib, allNodes, cardOf, placeLines as buildPlaceLines, pathOf, canMove, libraryFromKulisy, nestingFromKulisy, mergePlaceFile, mapFromKulisy, normalizeMap, findNode, descendantsOf, normalizeLinks, placeLoreLines, loreKey, LORE_WHEN } from './core/places.js';
+import { normalizeLibrary as normalizePlaceLib, allNodes, cardOf, placeLines as buildPlaceLines, pathOf, canMove, libraryFromKulisy, nestingFromKulisy, mergePlaceFile, mapFromKulisy, normalizeMap, findNode, descendantsOf, normalizeLinks, chatLinks, mergePlaceLinks, placeLoreLines, loreKey, LORE_WHEN } from './core/places.js';
 import { storyText } from './core/story.js';
 import { buildCastLines, emptyBody, clampTier, suggestTier, ZONE_IDS, MOOD_IDS, cleanMood, cleanArousal } from './core/body.js';
 import { isGear, wear as gearWear, unwear as gearUnwear, findGear, gearLine, outfitSet, outfitSaveWorn, wearOutfit as gearWearOutfit } from './core/gear.js';
@@ -49,7 +49,9 @@ export function startScene(deps) {
   /** Всё, что нужно окнам: состояние, время, дата, включённые слои, блок для рассказчика. */
   function get() {
     const state = readState();
-    if (!state) return { hasChat: false };
+    return state ? view(state) : { hasChat: false };
+  }
+  function view(state) {
     const time = resolveTime(state, chatLength());
     const layers = enabledLayers(settings, state.calendar);
     const date = describeDate(state.calendar, time, layers, state.dayOne);
@@ -67,7 +69,7 @@ export function startScene(deps) {
       ...buildInventoryLines(state.inventory.filter(i => !isGear(i)), state.cast, nameOfId),                                      // рюкзак: без одежды и оружия
     ] : [];
     const placeLib = normalizePlaceLib(settings.places);
-    const placeLinks = normalizeLinks(settings.placeLinks);
+    const placeLinks = chatLinks(settings.placeLinks, allNodes(placeLib, state.map), state.map);
     // карточка текущего места плюс привязанные к местам записи лорбука, сработавшие по текущему месту (тексты читает служба placelore)
     const placeLines = settings.sendPlaces !== false ? [...buildPlaceLines(placeLib, state.map), ...placeLoreLines(placeLinks, allNodes(placeLib, state.map), state.map, (b, e) => deps.shared.placeLore?.textOf(b, e))] : [];
     const block = buildSceneBlock({ state, time, layers, sendHolidays: settings.sendHolidays, weather: settings.sendWeather ? weather : null, tension: settings.sendTension ? tension : null, castLines, questLines, relationLines, knowledgeLines, fateLines, inventoryLines, placeLines, shortRules: settings.shortRules !== false });
@@ -626,7 +628,8 @@ export function startScene(deps) {
     if (!text || !get().hasChat) return '';
     const info = get();
     const dup = info.people.find(p => p.name.toLowerCase() === text.toLowerCase());
-    if (dup) return '';
+    // известный, но не в составе кадра (повторный разбор: его держат в списке людей чувства или знания) возвращается в кадр
+    if (dup) return info.cast.some(p => p.id === dup.id) ? '' : applyCastChange({ personId: dup.id, present, at, label });
     // то же имя на другом алфавите («Арвенн» при «Arvenn Velúrin»): двойника не заводим, имя запоминается как «другое имя»
     const same = findAcrossScripts(info.people.map(p => ({ ...p, aliases: info.relations.people.find(x => x.id === p.id)?.aliases ?? [] })), text);
     if (same) { setAliases(same.id, [...(info.relations.people.find(x => x.id === same.id)?.aliases ?? []), text].join(', ')); return ''; }
@@ -726,6 +729,16 @@ export function startScene(deps) {
       state.relations = normalizeRelations(state.relations);
     });
     return n;
+  };
+  /** То же, что get(), но так, будто подходящих записей журнала не было. Ничего не сохраняет. */
+  const preview = test => {
+    const current = readState();
+    if (!current) return { hasChat: false };
+    const state = structuredClone(current);
+    for (const entry of [...state.relations.log].reverse()) if (test(entry)) undoEntry(state, entry);
+    state.relations.log = state.relations.log.filter(e => !test(e));
+    state.relations = normalizeRelations(state.relations);
+    return view(state);
   };
   const revertLog = id => revertWhere(e => e.id === id);
   /** Свайп или правка ответа: изменения, сделанные из-за него, снимаются. */
@@ -1002,6 +1015,12 @@ export function startScene(deps) {
     notify();
     return { nested, images };
   };
+  /** Убирает из общего списка привязки к местам из набора ids. */
+  const dropGlobalLinks = ids => {
+    const links = normalizeLinks(settings.placeLinks);
+    const rest = links.filter(l => !ids.has(l.placeId));
+    if (rest.length !== links.length) { settings.placeLinks = rest; save(); }
+  };
   const removePlace = id => {
     const lib = placeLib();
     if (lib.nodes.some(n => n.id === id)) {
@@ -1009,11 +1028,19 @@ export function startScene(deps) {
       for (let i = 0; i < 6; i++) for (const n of lib.nodes) if (gone.has(n.parentId)) gone.add(n.id);   // потомки уходят вместе
       lib.nodes = lib.nodes.filter(n => !gone.has(n.id));
       putPlaceLib(normalizePlaceLib(lib));
-      if (get().hasChat) mutate(state => { if (gone.has(state.map.current)) state.map.current = ''; for (const g of gone) delete state.map.over[g]; });
+      dropGlobalLinks(gone);
+      if (get().hasChat) mutate(state => { if (gone.has(state.map.current)) state.map.current = ''; for (const g of gone) delete state.map.over[g]; state.map.links = state.map.links.filter(l => !gone.has(l.placeId)); });
       else notify();
+      deps.shared.placeLore?.refresh?.();
       return true;
     }
-    return mutate(state => { state.map.nodes = state.map.nodes.filter(n => n.id !== id && n.parentId !== id); if (state.map.current === id) state.map.current = ''; delete state.map.over[id]; });
+    const done = mutate(state => {
+      const gone = new Set(state.map.nodes.filter(n => n.id === id || n.parentId === id).map(n => n.id));
+      state.map.nodes = state.map.nodes.filter(n => !gone.has(n.id)); if (state.map.current === id) state.map.current = ''; delete state.map.over[id];
+      state.map.links = state.map.links.filter(l => !gone.has(l.placeId));
+    });
+    deps.shared.placeLore?.refresh?.();
+    return done;
   };
   /** Приметы и перемены: scope 'library' правит основу места, 'chat' только слой этого чата. */
   const placeText = (id, field, text, scope, remove = false) => {
@@ -1098,43 +1125,48 @@ export function startScene(deps) {
     if (!pre.ok) return pre;
     const r = mergePlaceFile(placeLib(), file);
     putPlaceLib(normalizePlaceLib({ nodes: r.nodes }));
-    // связи: записи, пришедшие в файле, заменяют прежние с тем же названием; остальные остаются
-    const incoming = new Set(r.links.map(l => l.entry));
-    settings.placeLinks = [...(Array.isArray(settings.placeLinks) ? settings.placeLinks : []).filter(l => !incoming.has(l.entry)), ...r.links];
+    settings.placeLinks = mergePlaceLinks(settings.placeLinks, r.links);
     save(); notify();
     return pre;
   };
+  /** Место только этого чата: его привязки хранятся в чате, а не в общих настройках. */
+  const isChatPlace = (info, id) => Boolean(info.state?.map.nodes.some(n => n.id === id));
   /** Привязывает запись лорбука к месту вручную (правило по умолчанию «здесь или по ключам»). */
   const addPlaceLink = (placeId, { entry, book = '', when = 'here_or_keys' } = {}) => {
     const text = clipText(entry, 120);
-    if (!text || !placeId || !allNodes(placeLib(), get().state?.map ?? { nodes: [] }).some(n => n.id === placeId)) return false;
-    const links = normalizeLinks(settings.placeLinks);
-    if (links.some(l => l.placeId === placeId && loreKey(l) === loreKey({ placeId, entry: text }))) return false;
-    links.push({ placeId, entry: text, book: clipText(book, 120), file: '', when, how: 'вручную' });
-    settings.placeLinks = normalizeLinks(links); save(); notify();
+    const info = get();
+    if (!text || !placeId || !allNodes(placeLib(), info.state?.map ?? { nodes: [] }).some(n => n.id === placeId)) return false;
+    if ((info.placeLinks ?? []).some(l => loreKey(l) === loreKey({ placeId, entry: text }))) return false;
+    const link = { placeId, entry: text, book: clipText(book, 120), file: '', when, how: 'вручную' };
+    if (isChatPlace(info, placeId)) mutate(state => { state.map = normalizeMap({ ...state.map, links: [...state.map.links, link] }); });
+    else { settings.placeLinks = normalizeLinks([...normalizeLinks(settings.placeLinks), link]); save(); notify(); }
     deps.shared.placeLore?.refresh?.();
     return true;
   };
   /** Отвязывает запись от места (сама запись в лорбуке остаётся). */
   const removePlaceLink = (placeId, entry) => {
     const key = loreKey({ placeId, entry });
+    if (!(get().placeLinks ?? []).some(l => loreKey(l) === key)) return false;
     const links = normalizeLinks(settings.placeLinks);
     const rest = links.filter(l => loreKey(l) !== key);
-    if (rest.length === links.length) return false;
-    settings.placeLinks = rest; save();
-    mutate(state => { state.map = normalizeMap({ ...state.map, loreOff: (state.map.loreOff ?? []).filter(k => k !== key) }); });
+    if (rest.length !== links.length) { settings.placeLinks = rest; save(); }
+    mutate(state => { state.map = normalizeMap({ ...state.map, links: state.map.links.filter(l => loreKey(l) !== key), loreOff: (state.map.loreOff ?? []).filter(k => k !== key) }); });
     deps.shared.placeLore?.refresh?.();
     return true;
   };
-  /** Правило «когда слать» для привязанной записи (общее для всех чатов). */
+  /** Правило «когда слать»: у общего места оно общее для всех чатов, у места чата своё. */
   const setLoreWhen = (placeId, entry, when) => {
     if (!LORE_WHEN.includes(when)) return false;
     const key = loreKey({ placeId, entry });
-    const links = normalizeLinks(settings.placeLinks);
-    const l = links.find(x => loreKey(x) === key);
-    if (!l) return false;
-    l.when = when;
-    settings.placeLinks = links; save(); notify();
+    const own = (get().state?.map.links ?? []).some(x => loreKey(x) === key);
+    if (own) mutate(state => { state.map.links = state.map.links.map(x => (loreKey(x) === key ? { ...x, when } : x)); });
+    else {
+      const links = normalizeLinks(settings.placeLinks);
+      const l = links.find(x => loreKey(x) === key);
+      if (!l) return false;
+      l.when = when;
+      settings.placeLinks = links; save(); notify();
+    }
     deps.shared.placeLore?.refresh?.();
     return true;
   };
@@ -1607,7 +1639,7 @@ export function startScene(deps) {
     addPlace, updatePlace, restoreMapNesting, removePlace, placeText, togglePlaceCard, enableAllPlaceCards, setCurrentPlace, applyPlaceChange, previewKulisyMap, importMapFromKulisy, previewPlaceFile, importPlaceFile, syncMainPeople, bindPersonaByName, startStory, togglePlaceFlag, addPlaceLink, removePlaceLink, setLoreWhen, toggleLore,
     toggleOutfitItem, saveOutfit, wearOutfit, setArousal, applyBodyChange, addItem, updateItem, removeItem, giveItem, applyItemChange, addGear, updateGear, setItemKind, wearItem, unwearItem, setMood, applyWearChange,
     attachCard, attachCards, detachCard, updateEntered,
-    applyRelChange, applyCastChange, applyNewPerson, bumpSeen, revertLog, revertAt, revertFrom,
+    applyRelChange, applyCastChange, applyNewPerson, bumpSeen, preview, revertWhere, revertLog, revertAt, revertFrom,
     addHeadcanon, toggleHeadcanon, removeHeadcanon, addLine, removeLine, setScale, toggleScaleHidden, setStage, setGoal, addRecord, removeRecord, toggleRecord, addFactor, removeFactor, addPerson, addTriangle, toggleTriangle, removeTriangle, previewKulisyRelations, importRelationsFromKulisy,
     addFact, updateFact, removeFact, toggleWitness, setLearned, setAcquaintance, setDeath, clearDeath, previewKulisyKnowledge, importKnowledgeFromKulisy,
     assignCheck, clearCheck, rollCheck, setMode, setModeSet, pressNudge, rollFate, clearEvent, applyHarm, setHeat, endIntimacy, addHeatNote, toggleHeatNote, removeHeatNote,

@@ -364,10 +364,18 @@ export function startCardsWindow(deps) {
       if (act === 'triage') return void shared.ui?.openTriage?.();
       if (act === 'mback') { mCard = false; return render(); }
       if (act === 'new') { const name = window.prompt(tier === 'minor' ? 'Имя второстепенного персонажа' : 'Имя персонажа'); if (name) { const id = api().addCard(name, tier); if (id) { selected = id; } } return; }
-      if (act === 'minor') { importing = { minor: true, found: null, pick: new Set(), error: '' }; render(); const found = await api().previewMinor(); importing = { minor: true, found, pick: new Set(found.filter(f => !f.exists).map(f => f.key)), error: '' }; return render(); }
+      if (act === 'minor') { const mine = importing = { minor: true, found: null, pick: new Set(), error: '' }; render(); const found = await api().previewMinor(); if (importing !== mine) return; importing = { minor: true, found, pick: new Set(found.filter(f => !f.exists).map(f => f.key)), error: '' }; return render(); }
       if (act === 'minorall') { importing.pick = new Set(importing.found.filter(f => !f.exists).map(f => f.key)); return render(); }
       if (act === 'minorgo') { const before = new Set(api().get().cards.map(c => c.id)); const r = await api().importMinor([...importing.pick]); note = `Второстепенных добавлено: ${r.created}`; importing = null; return render(); }
-      if (act === 'merge') { const el = t.closest('[data-act]'); const keep = el.dataset.keep; if (api().mergeCards(keep, el.dataset.drop)) { selected = keep; note = 'Карточки объединены'; } return render(); }
+      if (act === 'merge') {
+        const el = t.closest('[data-act]'); const { keep, drop } = el.dataset;
+        const nameOf = id => api().get().cards.find(c => c.id === id)?.name ?? '';
+        if (!window.confirm(`Объединить «${nameOf(drop)}» с «${nameOf(keep)}»? Разделы, псевдонимы, фото и перевод сольются в одну карточку, вторая будет удалена.`)) return;
+        const r = api().mergeCards(keep, drop);
+        if (r.ok) { selected = keep; note = 'Карточки объединены'; }
+        else note = r.reason === 'sections' ? 'Не объединено: вместе разделов слишком много, лишние бы пропали. Удалите ненужные и повторите.' : 'Не объединено: карточка не найдена.';
+        return render();
+      }
       if (act === 'notdup') { const el = t.closest('[data-act]'); ignored.add([el.dataset.keep, el.dataset.drop].sort().join('|')); try { localStorage.setItem('sj-cards-ignored', JSON.stringify([...ignored])); } catch { /* без памяти браузера */ } return render(); }
       if (act === 'die') { const c = api().get().cards.find(x => x.id === selected); const info = shared.scene.get(); let pid = personOf(c)?.id || shared.scene.addPerson(c.name); if (!pid) pid = info.people.find(p => lowName(p.name) === lowName(c.name))?.id; if (pid) shared.scene.setDeath(pid, ''); return render(); }
       if (act === 'undie') { const c = api().get().cards.find(x => x.id === selected); const p = personOf(c); if (p) shared.scene.clearDeath(p.id); return render(); }
@@ -420,7 +428,7 @@ export function startCardsWindow(deps) {
     const el = event.target;
     const d = el.dataset;
     try {
-      if (d.book !== undefined) { if (!el.value) return; importing = { book: el.value, found: null, error: '' }; render(); const found = await api().previewBook(el.value); importing = { book: el.value, found, pick: new Set(found.filter(f => !f.exists).map(f => f.name)), error: '' }; return render(); }
+      if (d.book !== undefined) { if (!el.value) return; const mine = importing = { book: el.value, found: null, error: '' }; render(); const found = await api().previewBook(mine.book); if (importing !== mine) return; importing = { book: el.value, found, pick: new Set(found.filter(f => !f.exists).map(f => f.name)), error: '' }; return render(); }
       if (d.impm !== undefined) { if (el.checked) importing.pick.add(d.impm); else importing.pick.delete(d.impm); return render(); }
       if (d.imp !== undefined) { if (el.checked) importing.pick.add(d.imp); else importing.pick.delete(d.imp); return render(); }
       if (d.cardName !== undefined) return void api().updateCard(selected, { name: el.value });
@@ -453,6 +461,9 @@ export function startCardsWindow(deps) {
   win.addEventListener('change', onChange);
   win.addEventListener('input', onInput);
 
+  const host = globalThis.SillyTavern.getContext();
+  const onChatChanged = () => { importing = null; note = ''; if (shell.isOpen) render(); };
+  host.eventSource.on(host.eventTypes.CHAT_CHANGED, onChatChanged);
   const unsubscribe = shared.cards?.subscribe(() => {
     if (!shell.isOpen) return;
     if (win.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return;
@@ -484,6 +495,7 @@ export function startCardsWindow(deps) {
 
   return () => {
     unsubscribe?.();
+    host.eventSource.removeListener(host.eventTypes.CHAT_CHANGED, onChatChanged);
     menu.removeEventListener('click', onMenu);
     menu.removeEventListener('keydown', onMenuKey);
     menu.remove();

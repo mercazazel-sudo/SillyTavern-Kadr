@@ -53,3 +53,20 @@ test('новые записи по списку виденных', () => {
   assert.deepEqual(freshOf(cand, ['1', '2']).map(x => x.uid), ['3']);
   assert.equal(buildTriageRequest(cand).length, 2);
 });
+
+// ---------- F2: оценка без модели на лорбуке об одном персонаже ----------
+const about = 'He keeps it close. His hand lingers, and she knows him.';
+
+test('номер перед названием не мешает узнать имя и не попадает в него', () => {
+  assert.equal(heuristicKind('2. Казадор', about).kind, 'person');
+  assert.equal(nameFromTitle('2. Казадор'), 'Казадор');
+  assert.equal(nameFromTitle('18) Дорога до Врат Балдура', 'place'), 'Дорога до Врат Балдура');
+  assert.equal(heuristicKind('18. Дорога до Врат Балдура', about).kind, 'place');
+});
+
+test('тема с местоимениями в тексте человеком не становится', () => {
+  for (const title of ['4. Отказ от дара', '5. Бывшие спутники', '9. Кровь, укус, отражение', '10. Интимный модуль', '12. Обряд обращения',
+    '15. Похищение', '16. Динамика: господин и консорт', '17. Прошлое: рабство, псарня, Гоуди', '19. Романтика', '20. Поцелуи и нежность', '23. Внешность', '11. Предложение', '13. Сутки']) {
+    assert.notEqual(heuristicKind(title, about).kind, 'person', title);
+  }
+});

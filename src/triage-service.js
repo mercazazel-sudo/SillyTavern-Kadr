@@ -4,8 +4,8 @@
  * (становятся анкетами), места (привязываются к «Карте» ссылкой на запись) и остальное (остаётся в лорбуке).
  * Лорбуки не меняются. Что уже видели, помнится в метаданных чата.
  */
-import { report } from './guard.js';
-import { generate, auxReady, parseJsonObject } from './llm.js';
+import { report, pinChat } from './guard.js';
+import { generateJson, auxReady } from './llm.js';
 import { triageCandidates, buildTriageRequest, parseTriage, buildPlan, freshOf, seenUids, BATCH } from './core/triage.js';
 
 const META = 'sceneJournalTriage';
@@ -31,7 +31,8 @@ export function startTriage(deps) {
   function handled(book) {
     const sheetUids = new Set();
     try { for (const c of shared.cards?.get().cards ?? []) if (c.source?.book === book) for (const u of c.source.uids ?? []) sheetUids.add(String(u)); } catch { /* карточек ещё нет */ }
-    const linkedTitles = new Set((Array.isArray(settings.placeLinks) ? settings.placeLinks : []).map(l => norm(l?.entry)));
+    // только привязки, действующие в этом чате, и только из этой книги
+    const linkedTitles = new Set((shared.scene?.get().placeLinks ?? []).filter(l => !l.book || l.book === book).map(l => norm(l.entry)));
     return { sheetUids, linkedTitles };
   }
   async function candidatesOf(book) {
@@ -68,26 +69,29 @@ export function startTriage(deps) {
   /** Разбор: пачками отправляет записи вспомогательной модели; без неё работает быстрая оценка по признакам. */
   async function scan(book, onProgress = () => {}) {
     if (busy) throw new Error('Разбор уже идёт.');
+    const pin = pinChat();
     busy = true; notify();
     try {
       const rec = store().books[book];
       const cand = freshOf(await candidatesOf(book), rec?.seen);
+      pin();
       const verdicts = {};
-      let modelUsed = false, failed = 0;
+      let modelUsed = false, failed = 0, lastError = '';
       if (auxReady(settings.aux)) {
         const batches = [];
         for (let i = 0; i < cand.length; i += BATCH) batches.push(cand.slice(i, i + BATCH));
         for (let i = 0; i < batches.length; i++) {
           onProgress(i, batches.length);
           try {
-            const raw = await generate(ctx(), settings.aux, buildTriageRequest(batches[i]), { maxTokens: Math.max(settings.aux.maxTokens ?? 4096, 4000) });
-            Object.assign(verdicts, parseTriage(parseJsonObject(raw), batches[i]));
+            const data = await generateJson(ctx(), settings.aux, buildTriageRequest(batches[i]), { maxTokens: Math.max(settings.aux.maxTokens ?? 4096, 4000) });
+            Object.assign(verdicts, parseTriage(data, batches[i]));
             modelUsed = true;
-          } catch (error) { failed += 1; report('разбор лорбука моделью', error); }
+          } catch (error) { failed += 1; lastError = String(error?.message ?? error); report('разбор лорбука моделью', error); }
+          pin();
         }
         onProgress(batches.length, batches.length);
       }
-      return { book, plan: buildPlan(cand, verdicts), modelUsed, failed, total: cand.length };
+      return { book, plan: buildPlan(cand, verdicts), modelUsed, failed, error: lastError, total: cand.length };
     } finally { busy = false; notify(); }
   }
 
@@ -96,7 +100,9 @@ export function startTriage(deps) {
     const people = plan.filter(p => p.kind === 'person' && p.name);
     const places = plan.filter(p => p.kind === 'place' && p.name);
     let cards = { created: 0, updated: 0 };
+    const pin = pinChat();
     if (people.length) cards = await shared.cards.importEntries(book, people.map(p => ({ uid: p.uid, name: p.name, tier: 'minor' })));
+    pin();
     // места: сначала без родителя или с родителем вне выбранных, потом вложенные
     const s = shared.scene;
     const nodes = () => s.get().placeNodes ?? [];
@@ -126,8 +132,10 @@ export function startTriage(deps) {
   /** Запоминает, что эти записи уже видели («seen») или что про лорбук больше не спрашивать («mute»). */
   async function finish(book, state) {
     const st = store();
+    const pin = pinChat();
     let cand = [];
     try { cand = await candidatesOf(book); } catch { /* книга не открылась: запоминаем без списка */ }
+    if (!pin.same()) return;                       // записи считались бы по другому чату
     const old = st.books[book]?.seen ?? [];
     st.books[book] = { state, seen: [...new Set([...old, ...seenUids(cand)])], at: Date.now() };
     saveMeta();
