@@ -20,7 +20,11 @@ export function startChronicleWindow(deps) {
     if (d.busy) return d.note || 'Сжимаю…';
     if (d.error) return d.error;
     const cut = d.lastCut?.n ? `В последнем запросе вырезано сообщений: ${d.lastCut.n}, около ${Math.round(d.lastCut.chars / 3.5)} токенов.` : (d.lastCut?.why ? `Последний запрос: ${d.lastCut.why}.` : '');
-    return `${d.covered ? `Сводка покрывает сообщения до № ${d.covered}, ${d.words} слов.` : 'Сводки ещё нет.'} ${d.note ? d.note + ' ' : ''}${cut}`.trim();
+    const left = Math.max(0, (d.total ?? 0) - d.covered);
+    const head = d.covered
+      ? `Сводка покрывает сообщения до № ${d.covered}${d.edge ? ` («${d.edge}»)` : ''}, ${d.words} слов. После неё идут ${left} сообщ. как есть, из них последние ${d.cfg.keep} остаются всегда.`
+      : 'Сводки ещё нет.';
+    return `${head} ${d.note ? d.note + ' ' : ''}${cut}`.trim();
   }
   /** Блок «Сжатие контекста»: старые разобранные сообщения сворачиваются в сводку и не уходят основной модели. */
   function digestHtml() {

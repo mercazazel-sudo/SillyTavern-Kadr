@@ -7,7 +7,7 @@
 import { report } from './guard.js';
 import { generateJson, auxReady } from './llm.js';
 import { storyText } from './core/story.js';
-import { cleanDigestSettings, pickBatch, cutCount, buildSummaryRequest, buildCondenseRequest, wordCount, parseSummary, summaryBlock, rewindSnapshots } from './core/digest.js';
+import { cleanDigestSettings, pickBatch, whyNothing, edgeSnippet, cutCount, buildSummaryRequest, buildCondenseRequest, wordCount, parseSummary, summaryBlock, rewindSnapshots } from './core/digest.js';
 
 const KEY = 'sceneJournalDigest';
 const PROMPT_KEY = 'sj_digest';
@@ -35,7 +35,7 @@ export function startDigest(deps) {
   const ready = () => settings.enabled && cfg().enabled && auxReady(settings.aux);
   const get = () => {
     const d = store();
-    return { enabled: cfg().enabled, ready: ready(), busy: busyHere(), note, error, text: d?.text ?? '', canUndo: Boolean(d?.before), words: wordCount(d?.text), upto: d?.upto ?? -1, covered: Math.max(0, (d?.upto ?? -1) + 1), cfg: cfg(), lastCut: { ...lastCut } };
+    return { enabled: cfg().enabled, ready: ready(), busy: busyHere(), note, error, text: d?.text ?? '', canUndo: Boolean(d?.before), words: wordCount(d?.text), upto: d?.upto ?? -1, covered: Math.max(0, (d?.upto ?? -1) + 1), edge: (d?.upto ?? -1) >= 0 ? edgeSnippet(ctx().chat, d.upto) : '', total: (ctx().chat ?? []).length, cfg: cfg(), lastCut: { ...lastCut } };
   };
   const notify = () => { for (const fn of [...listeners]) { try { fn(get()); } catch (e) { report('подписчик сжатия', e); } } };
 
@@ -87,7 +87,13 @@ export function startDigest(deps) {
     const o = cfg();
     const chat = c.chat ?? [];
     const idx = pickBatch({ chat, upto: d.upto, keep: o.keep, batch: force ? 1 : o.batch, runs: runsOf() });
-    if (!idx) { if (force) { note = 'Сжимать пока нечего: старые сообщения уже в сводке или ещё не разобраны.'; notify(); } return false; }
+    if (!idx) {
+      if (force) {
+        const why = whyNothing({ chat, upto: d.upto, keep: o.keep, batch: 1, runs: runsOf() });
+        note = `Сжимать нечего. ${why.text}`; notify();
+      }
+      return false;
+    }
     const key = `${c.chatId}`;
     const last = idx[idx.length - 1];
     const before = d.text, from = d.upto;

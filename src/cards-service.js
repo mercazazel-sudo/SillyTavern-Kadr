@@ -4,7 +4,8 @@
  * Окна читают shared.cards.get() и вызывают действия.
  */
 import { report, pinChat } from './guard.js';
-import { generate, auxReady } from './llm.js';
+import { generate, generateJson, auxReady } from './llm.js';
+import { wholeCandidates, buildWholeRequest, parseWhole, buildWholePlan, wholeToTriage, wholeMemory, annotateWholePlaces, WHOLE_BATCH } from './core/whole-book.js';
 import { wikiOf, splitSections } from './core/wiki.js';
 import { buildSectionRequest, parseSectionReply, buildHeadRequest, parseHeadReply, planBlocks, headHash, sectionHash, titleHash, RU_LIMITS } from './core/translate.js';
 import { storyText } from './core/story.js';
@@ -390,19 +391,85 @@ export function startCards(deps) {
     notify();
     return result;
   }
-  /** Лорбук целиком об одном персонаже: все записи становятся разделами одной карточки. */
-  async function importBookAsOne(name, cardName = '') {
+  /**
+   * План «лорбук об одном персонаже»: что из записей станет разделами анкеты, что NPC, что местом, что останется.
+   * Если анкета уже собиралась с выбором, прежний выбор берётся за основу; иначе оценка по названию и, если подключена,
+   * вспомогательная модель. Ничего не меняет.
+   */
+  async function planBookAsOne(book, cardName = '', onProgress = () => {}) {
+    const name = String(cardName || book).trim();
+    const pin = pinChat();
+    const cand = wholeCandidates(await loadEntries(book));
+    pin();
+    const have = library().cards.find(c => sameCharacter(c.name, name) && c.source?.book === book && Array.isArray(c.source?.pick));
+    const verdicts = {};
+    let modelUsed = false, failed = 0, lastError = '';
+    if (!have && settings.enabled && auxReady(settings.aux) && cand.length) {
+      const batches = [];
+      for (let i = 0; i < cand.length; i += WHOLE_BATCH) batches.push(cand.slice(i, i + WHOLE_BATCH));
+      for (let i = 0; i < batches.length; i++) {
+        onProgress(i, batches.length);
+        try {
+          const data = await generateJson(ctx(), settings.aux, buildWholeRequest(batches[i], name), { maxTokens: Math.max(settings.aux.maxTokens ?? 4096, 3000) });
+          Object.assign(verdicts, parseWhole(data, batches[i]));
+          modelUsed = true;
+        } catch (error) { failed += 1; lastError = String(error?.message ?? error); report('разбор лорбука одного персонажа', error); }
+        pin();
+      }
+      onProgress(batches.length, batches.length);
+    }
+    const info = scene()?.get();
+    const plan = annotateWholePlaces(buildWholePlan(cand, name, verdicts, have ? { pick: have.source.pick, kinds: have.source.kinds } : null), info?.placeNodes ?? [], info?.placeLinks ?? [], book);
+    return { book, name, plan, modelUsed, failed, error: lastError, fromPrevious: Boolean(have) };
+  }
+  /**
+   * Лорбук об одном персонаже: записи становятся разделами одной карточки. plan (из planBookAsOne, поправленный человеком):
+   * в анкету идут только записи «В анкету», выбор запоминается (source.pick) и «Обновить из лорбука» берёт те же записи;
+   * разделы этого же лорбука, которые больше не выбраны, из анкеты убираются. Без plan берутся все записи, как раньше.
+   * NPC и места из плана отдаёт «Разбору лорбука» (анкеты второстепенных и ссылки на «Карте»).
+   */
+  async function importBookAsOne(name, cardName = '', plan = null) {
     const pin = pinChat();
     const entries = await loadEntries(name);
     pin();
-    const card = cardFromWholeBook(entries, name, cardName || name);
-    if (!card.sections.length) throw new Error('В лорбуке нет записей с текстом.');
+    const only = Array.isArray(plan) ? plan.filter(p => p.kind === 'self').map(p => String(p.uid)) : null;
+    const card = cardFromWholeBook(entries, name, cardName || name, { only });
+    if (!card.sections.length) throw new Error(only ? 'Ни одна запись не отмечена «В анкету».' : 'В лорбуке нет записей с текстом.');
     card.source.whole = true;
-    let result = { created: 0, updated: 0 };
-    mutateLib(lib => { result = mergeFound(lib, [card]); const have = lib.cards.find(x => sameCharacter(x.name, card.name)); if (have?.source?.book === name) have.source.whole = true; });
-    note = `Из «${name}»: одна карточка «${card.name}», разделов ${card.sections.length}${card.skipped ? ` (ещё ${card.skipped} записей не влезло)` : ''}.${keptNote(result)}`;
+    if (only) card.source.pick = only;
+    const dropTitles = Array.isArray(plan) ? plan.filter(p => p.kind !== 'self').map(p => p.label) : [];
+    let result = { created: 0, updated: 0 }, dropped = 0;
+    mutateLib(lib => {
+      result = mergeFound(lib, [card]);
+      const have = lib.cards.find(x => sameCharacter(x.name, card.name));
+      if (have?.source?.book !== name) return;
+      have.source.whole = true;
+      if (!only) { delete have.source.pick; delete have.source.kinds; return; }
+      Object.assign(have.source, wholeMemory(plan));
+      have.source.uids = [...card.source.uids];
+      const before = have.sections.length;
+      have.sections = have.sections.filter(s => !dropTitles.some(t => sameName(t, s.title)) || card.sections.some(x => sameName(x.title, s.title)));
+      dropped = before - have.sections.length;
+    });
+    let side = { cards: { created: 0, updated: 0 }, places: 0 };
+    const rest = wholeToTriage(plan);
+    if (rest.length && shared.triage?.apply) side = await shared.triage.apply(name, rest);
+    note = `Из «${name}»: анкета «${card.name}», разделов ${card.sections.length}${dropped ? `, убрано лишних ${dropped}` : ''}${card.skipped ? ` (ещё ${card.skipped} записей не влезло)` : ''}`
+      + `${side.cards.created + side.cards.updated ? `; NPC: ${side.cards.created + side.cards.updated}` : ''}${side.places ? `; мест: ${side.places}` : ''}.${keptNote(result)}`;
     notify();
-    return { ...result, sections: card.sections.length, skipped: card.skipped };
+    return { ...result, sections: card.sections.length, skipped: card.skipped, dropped, npc: side.cards.created + side.cards.updated, places: side.places };
+  }
+  /** Обновляет одну анкету, собранную из целого лорбука: те же выбранные записи (source.pick), без NPC и мест. */
+  async function reloadWhole(id) {
+    const have = library().cards.find(c => c.id === id);
+    if (!have?.source?.whole || !have.source.book) throw new Error('Эта анкета собрана не из целого лорбука.');
+    const pin = pinChat();
+    const card = cardFromWholeBook(await loadEntries(have.source.book), have.source.book, have.name, { only: Array.isArray(have.source.pick) ? have.source.pick : null });
+    pin();
+    let result = { updated: 0 };
+    mutateLib(lib => { result = mergeFound(lib, [card]); });
+    notify();
+    return result;
   }
   /** Обновляет все карточки чата из их лорбуков: тексты, ключи и контекст. Новых не создаёт; книги, которые к чату не привязаны, пропускает. */
   async function reloadAll(onProgress = () => {}) {
@@ -417,7 +484,7 @@ export function startCards(deps) {
         // карточки, собранные «весь лорбук = один персонаж», обновляются так же, а не по названиям записей
         const wholes = library().cards.filter(c => c.source?.book === books[i] && c.source.whole);
         found = wholes.length ? [] : await loadBook(books[i], true);
-        for (const w of wholes) found.push(cardFromWholeBook(await loadEntries(books[i]), books[i], w.name));
+        for (const w of wholes) found.push(cardFromWholeBook(await loadEntries(books[i]), books[i], w.name, { only: Array.isArray(w.source.pick) ? w.source.pick : null }));
       } catch { pin(); skipped.push(books[i]); continue; }
       pin();
       const mine = library().cards;
@@ -548,7 +615,7 @@ export function startCards(deps) {
     /** Лорбуки, привязанные к этому чату и персонажу (для других служб: секреты и т.п.). null: ограничение снято в настройках, можно любые. */
     uploadImage,
     boundBooks: async () => (onlyBound() ? [...(await refreshBound())] : null),
-    get, bookNames, addFromPerson, loadEntries, importEntries, previewBook, importBook, importBookAsOne, importAll, reloadAll, previewMinor, importMinor, addCard, removeCard, mergeCards, updateCard, setSection, addSection, removeSection, setImage,
+    get, bookNames, addFromPerson, loadEntries, importEntries, previewBook, importBook, planBookAsOne, importBookAsOne, reloadWhole, importAll, reloadAll, previewMinor, importMinor, addCard, removeCard, mergeCards, updateCard, setSection, addSection, removeSection, setImage,
     translateCard, translatePlan, stopTranslation, setRu, clearRu,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
   };

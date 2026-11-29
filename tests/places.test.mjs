@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { normalizeLibrary, normalizeMap, emptyMap, allNodes, chainOf, pathOf, canMove, findNode, cardOf, placeLines, libraryFromKulisy, mapFromKulisy, childrenOf, mergePlaceFile, normalizeLinks, loreKey, loreEnabled, loreFires, loreStripped, placeLoreLines, RULE, mergePlaceLinks } from '../src/core/places.js';
+import { normalizeLibrary, normalizeMap, emptyMap, allNodes, chainOf, pathOf, canMove, findNode, cardOf, placeLines, libraryFromKulisy, mapFromKulisy, childrenOf, mergePlaceFile, mergePlaceLinks, normalizeLinks, loreKey, loreEnabled, loreFires, loreStripped, placeLoreLines, RULE } from '../src/core/places.js';
 import { normalizeState } from '../src/core/state.js';
 
 const lib = () => normalizeLibrary({ nodes: [

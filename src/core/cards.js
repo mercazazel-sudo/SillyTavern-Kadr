@@ -47,6 +47,9 @@ const SHEET_A = /^\s*\[\s*([^\]]+?)\s*\]\s*[-–—:]\s*(.+?)\s*$/u;            
 const SHEET_B = /^\s*([^()\[\]—–]+?)\s*\(([^)]+)\)\s*[—–-]\s*(.+?)\s*$/u;               // Имя (Русское имя) — Раздел
 const SHEET_C = /^\s*([^()\[\]—–:]+?)\s*\(([^)]+)\)\s*$/u;                             // Имя (Русское имя): вся анкета одной записью
 const SECRET_MARK = /^\s*\[\s*(?:секрет|secret)/iu;
+/** Прошлый выбор «лорбука об одном персонаже» для записей не «в анкету»: { uid: 'person'|'place'|'other' }, не больше 400. */
+const wholeKindsOf = k => Object.fromEntries(Object.entries(k && typeof k === 'object' ? k : {})
+  .filter(([, v]) => v === 'person' || v === 'place' || v === 'other').slice(0, 400).map(([u, v]) => [String(u).slice(0, 40), v]));
 /**
  * Название записи лорбука → { name, title, alias? }. Узнаются три вида:
  *   «[ Имя ] - Раздел»; «Имя (Русское имя) — Раздел» (только с известным названием раздела); с single: «Имя (Русское имя)» одной записью.
@@ -111,13 +114,16 @@ export function cardsFromBook(entries, bookName = '', { single = false } = {}) {
 /**
  * Лорбук, целиком посвящённый одному персонажу («Арвенн Вознесённый»: записи «1. Обряд», «2. Казадор»…): одна карточка,
  * каждая запись становится разделом. Номер в начале названия записи отбрасывается. Секретные записи и выключенные пропускаются.
+ * only: список uid, которые берутся в анкету (выбор в окне); без него берутся все записи, как раньше.
  */
-export function cardFromWholeBook(entries, bookName = '', cardName = '') {
+export function cardFromWholeBook(entries, bookName = '', cardName = '', { only = null } = {}) {
   const name = clip(cardName || bookName, LIMITS.name);
   const card = { name, aliases: [], tier: 'main', sections: [], source: { book: clip(bookName, 120), uids: [] } };
+  const pick = Array.isArray(only) ? new Set(only.map(String)) : null;
   let skipped = 0;
   for (const e of Array.isArray(entries) ? entries : []) {
     if (!e || e.disable || typeof e.content !== 'string' || !e.content.trim() || SECRET_MARK.test(String(e.comment ?? ''))) continue;
+    if (pick && !pick.has(String(e.uid))) continue;
     if (card.sections.length >= LIMITS.sections) { skipped += 1; continue; }
     const title = clip(String(e.comment ?? '').replace(/^\s*\d+\s*[.)\-–:]\s*/, ''), LIMITS.title) || `Запись ${card.sections.length + 1}`;
     card.sections.push({ title, kind: kindOfTitle(title), text: clipProse(e.content, LIMITS.text), keys: allKeys(e.key), ctx: ctxKeys(e.keysecondary) });
@@ -242,7 +248,7 @@ export function normalizeLibrary(raw) {
     };
     { const wiki = normalizeWiki(c.wiki); if (wiki.tagline || wiki.lead || wiki.facts.length) card.wiki = wiki; }
     { const ru = normalizeRu(c.ru); if (ru) card.ru = ru; }       // русская версия анкеты (только для чтения, рассказчику не уходит)
-    if (c.source && typeof c.source === 'object' && c.source.book) card.source = { book: clip(c.source.book, 120), uids: (Array.isArray(c.source.uids) ? c.source.uids : []).map(String).slice(0, LIMITS.sections), ...(c.source.whole ? { whole: true } : {}) };
+    if (c.source && typeof c.source === 'object' && c.source.book) card.source = { book: clip(c.source.book, 120), uids: (Array.isArray(c.source.uids) ? c.source.uids : []).map(String).slice(0, LIMITS.sections), ...(c.source.whole ? { whole: true } : {}), ...(c.source.whole && Array.isArray(c.source.pick) ? { pick: c.source.pick.map(String).slice(0, 400), kinds: wholeKindsOf(c.source.kinds) } : {}) };
     cards.push(card);
   }
   return { cards };

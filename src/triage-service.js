@@ -6,7 +6,7 @@
  */
 import { report, pinChat } from './guard.js';
 import { generateJson, auxReady } from './llm.js';
-import { triageCandidates, buildTriageRequest, parseTriage, buildPlan, freshOf, seenUids, BATCH } from './core/triage.js';
+import { triageCandidates, buildTriageRequest, parseTriage, buildPlan, freshOf, seenUids, annotateMatches, BATCH } from './core/triage.js';
 
 const META = 'sceneJournalTriage';
 const MIN_FRESH = 2;                                   // меньше двух новых записей не беспокоим
@@ -91,7 +91,8 @@ export function startTriage(deps) {
         }
         onProgress(batches.length, batches.length);
       }
-      return { book, plan: buildPlan(cand, verdicts), modelUsed, failed, error: lastError, total: cand.length };
+      const plan = annotateMatches(buildPlan(cand, verdicts), shared.scene?.get().placeNodes ?? []);
+      return { book, plan, modelUsed, failed, error: lastError, total: cand.length };
     } finally { busy = false; notify(); }
   }
 
@@ -108,6 +109,7 @@ export function startTriage(deps) {
     const nodes = () => s.get().placeNodes ?? [];
     const idByTitle = new Map();
     const made = [];
+    const linkedToOld = new Set();
     let left = [...places], guard = 0;
     while (left.length && guard++ < 5) {
       const rest = [];
@@ -115,7 +117,10 @@ export function startTriage(deps) {
         const parentIt = it.parentTitle ? places.find(x => x.title === it.parentTitle) : null;
         if (parentIt && !idByTitle.has(parentIt.title)) { rest.push(it); continue; }
         const parentId = parentIt ? idByTitle.get(parentIt.title) : '';
-        let node = nodes().find(n => n.kind !== 'folder' && norm(n.name) === norm(it.name));
+        // найденное на карте место (отметка из разбора) берётся как есть; иначе ищем по точному имени
+        let node = it.link && it.matchId ? nodes().find(n => n.id === it.matchId) : null;
+        if (node) linkedToOld.add(node.id);
+        if (!node) node = nodes().find(n => n.kind !== 'folder' && norm(n.name) === norm(it.name));
         let id = node?.id;
         if (!id) { id = s.addPlace({ name: it.name, parentId, scope: 'chat' }); if (id) made.push(id); }
         if (!id) continue;
@@ -126,7 +131,7 @@ export function startTriage(deps) {
       left = rest;
     }
     await finish(book, 'seen');
-    return { cards, places: idByTitle.size, placesNew: made.length };
+    return { cards, places: idByTitle.size, placesNew: made.length, placesOld: new Set([...idByTitle.values()].filter(id => !made.includes(id))).size };
   }
 
   /** Запоминает, что эти записи уже видели («seen») или что про лорбук больше не спрашивать («mute»). */

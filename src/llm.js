@@ -5,7 +5,7 @@
  *  - 'custom': любой OpenAI-совместимый адрес (URL, ключ, имя модели).
  * Запросы встают в одну очередь с паузой между ними, при перегрузке (429) повторяются с нарастающей задержкой.
  */
-export const AUX_DEFAULTS = Object.freeze({ mode: 'off', profileId: '', url: '', key: '', model: '', maxTokens: 4096, fallbackToMain: false, minGapMs: 1200 });
+export const AUX_DEFAULTS = Object.freeze({ mode: 'off', profileId: '', url: '', key: '', model: '', maxTokens: 4096, fallbackToMain: false, minGapMs: 1200, effort: '', extra: '' });
 
 const CHAT_PATH = '/api/backends/chat-completions';
 const REQUEST_TIMEOUT_MS = 180_000;
@@ -22,6 +22,20 @@ const tokenLimit = (aux, override) => {
   const n = Number(override ?? aux.maxTokens) || 4096;
   return n < 256 ? 256 : n > 32000 ? 32000 : n;
 };
+
+export const EFFORTS = Object.freeze(['', 'minimal', 'low', 'medium', 'high']);
+/**
+ * Дополнительные параметры тела запроса (YAML, как поле «Additional Parameters» в Таверне): уровень рассуждения и свои строки.
+ * Сервер Таверны вливает их в тело запроса к провайдеру, поэтому они доходят и до моделей, для которых стандартное поле
+ * reasoning_effort Таверна не пересылает.
+ */
+export function bodyExtras(aux) {
+  const lines = [];
+  if (EFFORTS.includes(aux?.effort) && aux.effort) lines.push(`reasoning_effort: ${aux.effort}`);
+  const extra = String(aux?.extra ?? '').trim();
+  if (extra) lines.push(extra);
+  return lines.join('\n');
+}
 
 /** Подключение готово к запросам. */
 export function auxReady(aux) {
@@ -81,6 +95,12 @@ async function postJson(context, path, payload) {
   }
 }
 
+// сколько токенов ушло на последний запрос (провайдер присылает usage); очередь строго по одному, поэтому одной переменной хватает
+let lastUsage = null;
+const readUsage = u => (u && typeof u === 'object'
+  ? { tin: Number(u.prompt_tokens ?? u.input_tokens) || 0, tout: Number(u.completion_tokens ?? u.output_tokens) || 0, think: Number(u.completion_tokens_details?.reasoning_tokens ?? u.output_tokens_details?.reasoning_tokens) || 0 }
+  : null);
+
 /** Один запрос без очереди и повторов; возвращает текст ответа. */
 export async function auxGenerate(context, aux, prompt, { maxTokens } = {}) {
   const messages = asMessages(prompt);
@@ -90,12 +110,14 @@ export async function auxGenerate(context, aux, prompt, { maxTokens } = {}) {
     const service = context.ConnectionManagerRequestService;
     if (!service) throw new Error('Эта версия Таверны не умеет работать с профилями подключений.');
     if (!aux.profileId) throw new Error('Профиль подключения не выбран.');
+    const effort = EFFORTS.includes(aux.effort) && aux.effort ? { reasoning_effort: aux.effort } : {};
+    lastUsage = null;
     // у профиля подключения своего тайм-аута нет: без него зависший запрос держит всю очередь
     const wait = Number(aux.timeoutMs) || REQUEST_TIMEOUT_MS;
     let timer;
     const silence = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Вспомогательный API молчит уже ${Math.round(wait / 1000)} с`)), wait); });
     let reply;
-    try { reply = await Promise.race([service.sendRequest(aux.profileId, messages, limit), silence]); }
+    try { reply = await Promise.race([service.sendRequest(aux.profileId, messages, limit, undefined, effort), silence]); }
     finally { clearTimeout(timer); }
     const text = typeof reply === 'string' ? reply : reply?.content;
     if (typeof text !== 'string' || text.trim() === '') throw new Error('Профиль подключения ответил пустотой.');
@@ -106,7 +128,9 @@ export async function auxGenerate(context, aux, prompt, { maxTokens } = {}) {
     if (!aux.url || !aux.model) throw new Error('Заполните адрес и модель.');
     const data = await postJson(context, `${CHAT_PATH}/generate`, {
       ...customHeaders(aux.url, aux.key), model: aux.model, messages, max_tokens: limit, stream: false, temperature: 0.3,
+      ...(bodyExtras(aux) ? { custom_include_body: bodyExtras(aux) } : {}),
     });
+    lastUsage = readUsage(data?.usage);
     if (data?.error) throw new Error(`Вспомогательный API: ${data.error.message ?? 'ошибка провайдера'}`);
     const text = data?.choices?.[0]?.message?.content;
     if (typeof text !== 'string' || text.trim() === '') throw new Error('Вспомогательный API ответил пустотой.');
@@ -156,7 +180,7 @@ export async function generate(context, aux, prompt, options) {
     const began = Date.now();
     try {
       const text = await enqueue(gap, () => auxGenerate(context, aux, prompt, options));
-      remember({ where, main: false, ok: true, ms: Date.now() - began });
+      remember({ where, main: false, ok: true, ms: Date.now() - began, ...(lastUsage ?? {}) });
       return text;
     } catch (error) {
       failure = error;

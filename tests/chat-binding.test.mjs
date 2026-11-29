@@ -41,6 +41,7 @@ async function stays(s, run) {
 test('импорт лорбука', async () => { const s = setup(); await stays(s, () => s.api.importBook('Книга')); });
 test('импорт отдельных записей', async () => { const s = setup(); await stays(s, () => s.api.importEntries('Книга', [{ uid: 0, name: 'Гейл' }])); });
 test('весь лорбук одной анкетой', async () => { const s = setup(); await stays(s, () => s.api.importBookAsOne('Книга', 'Гейл')); });
+test('план «лорбук об одном персонаже»', async () => { const s = setup(); await stays(s, () => s.api.planBookAsOne('Книга')); });
 test('загрузить всё', async () => { const s = setup(); await stays(s, () => s.api.importAll()); });
 test('обновить всё', async () => { const s = setup({ cards: [card()] }); await stays(s, () => s.api.reloadAll()); });
 test('второстепенные', async () => { const s = setup(); await stays(s, () => s.api.importMinor(['Книга|Гейл'])); });

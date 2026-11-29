@@ -27,6 +27,7 @@ export const WEAPON_KINDS = Object.freeze([
   { id: 'staff', ru: 'Посох', range: 'melee', hands: 2, re: /посох|staff|quarterstaff/i },
   { id: 'bow', ru: 'Лук', range: 'ranged', hands: 2, re: /(?<![а-яё])лук(?![а-яё])|лука\b|луком|bow(?!ie)/i },
   { id: 'crossbow', ru: 'Арбалет', range: 'ranged', hands: 1, re: /арбалет|crossbow/i },
+  { id: 'shield', ru: 'Щит', range: 'melee', hands: 1, re: /щит|баклер|(?<![a-z])shield(?![a-z])|buckler/i },
 ]);
 export const WEAPON_IDS = Object.freeze(WEAPON_KINDS.map(k => k.id));
 /** Вид оружия вещи: сохранённый wtype, иначе по названию (арбалет раньше лука), иначе '' (значок по умолчанию). */
@@ -34,7 +35,7 @@ export function weaponKindOf(item) {
   if (item?.kind !== 'weapon') return '';
   if (WEAPON_IDS.includes(item.wtype)) return item.wtype;
   const name = String(item.name ?? '');
-  const order = ['crossbow', 'bow', 'dagger', 'staff', 'mace', 'hammer', 'axe', 'spear', 'sword'];
+  const order = ['crossbow', 'bow', 'dagger', 'staff', 'mace', 'hammer', 'axe', 'spear', 'sword', 'shield'];
   return order.find(id => WEAPON_KINDS.find(k => k.id === id).re.test(name)) ?? '';
 }
 

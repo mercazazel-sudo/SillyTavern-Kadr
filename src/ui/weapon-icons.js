@@ -6,7 +6,7 @@
  */
 const BASE = new URL('../../assets/weapons/', import.meta.url).href;
 
-export const WEAPON_ICON_IDS = Object.freeze(['sword', 'dagger', 'axe', 'hammer', 'mace', 'spear', 'staff', 'bow', 'crossbow']);
+export const WEAPON_ICON_IDS = Object.freeze(['sword', 'dagger', 'axe', 'hammer', 'mace', 'spear', 'staff', 'bow', 'crossbow', 'shield']);
 
 /** Значок вида оружия (span-маска) или '' для неизвестного вида. */
 export function weaponIcon(kindId) {

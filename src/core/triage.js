@@ -131,6 +131,50 @@ export function buildPlan(candidates, verdicts = {}) {
   });
 }
 
+// ---------- сверка с картой ----------
+const plain = s => String(s ?? '').toLowerCase().replace(/ё/g, 'е').replace(/\([^)]*\)/g, ' ').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+const words = s => plain(s).split(' ').filter(Boolean);
+
+/**
+ * Есть ли такое место на карте. Возвращает { node, exact } или null.
+ * exact: то же название или псевдоним. Иначе «похоже»: одно название целиком входит в другое по словам
+ * («Подземный город» и «Подземный город (Underdark)»), и общее не короче двух слов или шести знаков.
+ * Группы (папки) не считаются: к ним записи лорбука не привязываются.
+ */
+export function matchPlace(name, nodes) {
+  const key = plain(name);
+  if (!key) return null;
+  const places = (Array.isArray(nodes) ? nodes : []).filter(n => n && n.kind !== 'folder');
+  const names = n => [n.name, ...(Array.isArray(n.aliases) ? n.aliases : [])].map(plain).filter(Boolean);
+  const exact = places.find(n => names(n).includes(key));
+  if (exact) return { node: exact, exact: true };
+  const kw = words(name);
+  let best = null;
+  for (const n of places) {
+    for (const cand of names(n)) {
+      const cw = cand.split(' ');
+      const [short, long] = kw.length <= cw.length ? [kw, cw] : [cw, kw];
+      if (short.length === long.length) continue;
+      const joined = ` ${long.join(' ')} `;
+      if (!joined.includes(` ${short.join(' ')} `)) continue;
+      if (short.length < 2 && short.join('').length < 6) continue;
+      if (!best || short.length > best.size) best = { node: n, exact: false, size: short.length };
+    }
+  }
+  return best ? { node: best.node, exact: false } : null;
+}
+
+/** Добавляет к местам плана отметку «уже есть на карте»: matchId, matchName, matchExact и link (по умолчанию связывать). */
+export function annotateMatches(plan, nodes) {
+  for (const p of plan) {
+    if (p.kind !== 'place' || !p.name) continue;
+    const m = matchPlace(p.name, nodes);
+    if (!m) { delete p.matchId; continue; }
+    p.matchId = m.node.id; p.matchName = m.node.name; p.matchExact = m.exact; p.link = true;
+  }
+  return plan;
+}
+
 // ---------- подпись лорбука ----------
 /** Какие записи уже видели: uid всех разбираемых записей. Новые записи это те, чьих uid в списке нет. */
 export const seenUids = candidates => candidates.map(e => e.uid);

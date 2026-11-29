@@ -224,7 +224,7 @@ test('d20 жизни: проверка-действие (обман, скрыт�
 });
 
 test('накал: вид близости выбирается кнопками (несколько), нормализуется и уходит рассказчику', () => {
-  assert.deepEqual(HEAT_ACT_IDS, ['petting', 'vaginal', 'oral', 'anal', 'masturbation', 'fingering', 'frottage', 'intercrural', 'mammary']);
+  assert.deepEqual(HEAT_ACT_IDS, ['petting', 'vaginal', 'oral', 'anal', 'masturbation', 'mutual', 'fingering', 'frottage', 'intercrural', 'mammary']);
   assert.deepEqual(HEAT_ACTS.filter(a => a.more).map(a => a.id), ['fingering', 'frottage', 'intercrural', 'mammary']);   // за стрелочкой
   assert.ok(HEAT_ACTS.every(a => a.ru && a.en && a.hint));
   assert.ok(!HEAT_ACT_IDS.includes('caress'));                              // ласки уже есть в зоне накала «Жар»

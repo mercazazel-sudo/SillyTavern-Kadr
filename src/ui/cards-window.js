@@ -8,6 +8,8 @@ import { createShell } from './shell.js';
 import { KINDS, WHEN, findDuplicates } from '../core/cards.js';
 import { wikiOf, splitSections, extractFacts, articleText, parseEntries, shortLabel } from '../core/wiki.js';
 import { blockState, headHash, sectionHash, titleHash } from '../core/translate.js';
+import { WHOLE_KINDS, WHOLE_RU, WHOLE_HINT, wholeCounts, annotateWholePlaces } from '../core/whole-book.js';
+import { pathOf } from '../core/places.js';
 
 const initial = name => esc(String(name).trim().charAt(0).toUpperCase());
 
@@ -222,14 +224,42 @@ export function startCardsWindow(deps) {
       <div class="sj-add"><button class="sj-btn sj-pri" data-act="minorgo" ${importing.pick.size ? '' : 'disabled'}>Добавить отмеченных (${importing.pick.size})</button><button class="sj-btn" data-act="minorall">Отметить всех новых</button><button class="sj-btn" data-act="impcancel">Отмена</button></div></div>`;
   }
 
+  /** Шаг «лорбук об одном персонаже»: у каждой записи выбирается, куда она пойдёт. */
+  /** Выбор места карты для строки «Место»: связать с имеющимся или создать новое. */
+  const wholeLinkHtml = (p, i) => {
+    const all = shared.scene?.get().placeNodes ?? [];
+    const choices = all.filter(n => n.kind !== 'folder').map(n => ({ id: n.id, label: pathOf(all, n.id) || n.name })).sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+    const cur = p.link && p.matchId ? p.matchId : '';
+    return `<select data-wblink="${i}" aria-label="Связать с местом: ${esc(p.label)}"><option value="">создать новое место</option>${choices.map(n => `<option value="${esc(n.id)}"${n.id === cur ? ' selected' : ''}>связать: ${esc(n.label)}</option>`).join('')}</select>`;
+  };
+  function wholeHtml() {
+    const w = importing.whole;
+    if (!w.plan) return `<div class="sj-imp"><div class="sj-lbl">«${esc(importing.book)}» → анкета «${esc(w.name)}»</div><div class="sj-sub">${esc(w.progress || 'Читаю записи…')}</div></div>`;
+    const c = wholeCounts(w.plan);
+    const rows = w.plan.map((p, i) => `<div class="sj-wb-row${p.sure ? '' : ' unsure'} k-${p.kind}">
+      <div class="tx"><b>${esc(p.label)}</b>${p.kind === 'person' || p.kind === 'place'
+        ? `<input class="sj-wb-name" data-wbname="${i}" value="${esc(p.name)}" aria-label="${p.kind === 'place' ? 'Название места' : 'Имя'}" placeholder="${p.kind === 'place' ? 'Название места' : 'Имя'}">${p.kind === 'place' ? wholeLinkHtml(p, i) : ''}`
+        : `<small>${esc(p.snippet)}</small>`}</div>
+      <span class="sj-wb-kind">${p.sure ? '' : '<i title="Не уверен: проверьте">?</i>'}<select data-wbkind="${i}" aria-label="Куда: ${esc(p.label)}" title="${esc(WHOLE_HINT[p.kind])}">${WHOLE_KINDS.map(k => `<option value="${k}"${k === p.kind ? ' selected' : ''}>${WHOLE_RU[k]}</option>`).join('')}</select></span></div>`).join('');
+    const why = w.fromPrevious ? 'Отметки взяты из прошлой сборки этой анкеты.'
+      : w.modelUsed ? `Отметки предложила вспомогательная модель${w.failed ? ` (часть записей оценена по названию: ${w.failed} пачек не разобрано)` : ''}.`
+        : w.error ? `Вспомогательная модель не справилась (${w.error}) Отметки по названиям записей, проверьте знак «?».`
+          : 'Вспомогательная модель не подключена: отметки по названиям записей, проверьте знак «?».';
+    return `<div class="sj-imp"><div class="sj-lbl">«${esc(importing.book)}» → анкета «${esc(w.name)}»</div>
+      <div class="sj-sub" style="margin-bottom:6px">${esc(why)} «В анкету» станет разделом, «NPC» отдельной анкетой второстепенного, «Место» появится на «Карте», «Оставить» останется в лорбуке. Секреты сюда не попадают: их ведут «Тайны». Лорбук не меняется.</div>
+      <div class="sj-wb-list">${rows || '<div class="sj-none">В лорбуке нет включённых записей с текстом.</div>'}</div>
+      <div class="sj-add" style="margin-top:8px"><button class="sj-btn sj-pri" data-act="wholego" ${c.self ? '' : 'disabled'}>Собрать: разделов ${c.self}${c.person ? `, NPC ${c.person}` : ''}${c.place ? `, мест ${c.place}` : ''}</button><button class="sj-btn" data-act="wholeall">Всё в анкету</button><button class="sj-btn" data-act="wholeback">Назад</button></div></div>`;
+  }
+
   function importHtml(d) {
+    if (importing.whole) return wholeHtml();
     const books = cardsApi().bookNames();
     if (!importing.found) {
       return `<div class="sj-imp"><div class="sj-lbl">Импорт из лорбука</div><div class="sj-add"><select data-book aria-label="Лорбук"><option value="">— выберите лорбук —</option>${books.map(b => `<option value="${esc(b)}">${esc(b)}</option>`).join('')}</select><button class="sj-btn" data-act="impcancel">Отмена</button></div>
         <div class="sj-sub">Берутся записи вида «[ Имя ] - Раздел». Лорбук не меняется: в анкеты копируются тексты.</div>${importing.error ? `<div class="sj-sub" style="color:#d98a4a">${esc(importing.error)}</div>` : ''}</div>`;
     }
     const rows = importing.found.map(f => `<label class="sj-chk"><input type="checkbox" data-imp="${esc(f.name)}" ${importing.pick.has(f.name) ? 'checked' : ''}><span><b>${esc(f.name)}</b> <small>· разделов ${f.sections}, около ${Math.round(f.chars / 3)} ток.${f.exists ? ' · уже есть, обновится' : ''}</small></span></label>`).join('');
-    const one = `<div class="sj-dup"><div><b>Весь этот лорбук об одном персонаже?</b> Тогда каждая запись станет разделом одной карточки.</div><div class="sj-add" style="margin:6px 0 0"><input data-onename value="${esc(importing.book)}" placeholder="Имя персонажа" aria-label="Имя персонажа"><button class="sj-btn sj-pri" data-act="impone">Собрать одну карточку</button></div></div>`;
+    const one = `<div class="sj-dup"><div><b>Весь этот лорбук об одном персонаже?</b> Записи станут разделами одной карточки; дальше можно выбрать, какие именно, а остальные отдать в NPC, на «Карту» или оставить в лорбуке.</div><div class="sj-add" style="margin:6px 0 0"><input data-onename value="${esc(importing.book)}" placeholder="Имя персонажа" aria-label="Имя персонажа"><button class="sj-btn sj-pri" data-act="impone">Собрать одну карточку…</button></div></div>`;
     return `<div class="sj-imp">${one}<div class="sj-lbl">«${esc(importing.book)}»: найдено карточек ${importing.found.length}</div>${rows || '<div class="sj-none">Подходящих записей нет.</div>'}
       <div class="sj-add"><button class="sj-btn sj-pri" data-act="impgo" ${importing.pick.size ? '' : 'disabled'}>Импортировать выбранные (${importing.pick.size})</button><button class="sj-btn" data-act="impall">Выбрать все</button><button class="sj-btn" data-act="impcancel">Отмена</button></div></div>`;
   }
@@ -404,9 +434,22 @@ export function startCardsWindow(deps) {
       if (act === 'impcancel') { importing = null; return render(); }
       if (act === 'impall') { importing.pick = new Set(importing.found.map(f => f.name)); return render(); }
       if (act === 'impone') {
-        const name = win.querySelector('[data-onename]')?.value ?? '';
-        const r = await api().importBookAsOne(importing.book, name);
-        note = `Одна карточка из «${importing.book}»: разделов ${r.sections}${r.skipped ? `, не влезло записей: ${r.skipped}` : ''}`; importing = null; return render();
+        const name = (win.querySelector('[data-onename]')?.value ?? '').trim() || importing.book;
+        const imp = importing;
+        imp.whole = { name, plan: null, progress: '' };
+        render();
+        const r = await api().planBookAsOne(imp.book, name, (i, n) => { if (importing === imp && imp.whole) { imp.whole.progress = n ? `Спрашиваю вспомогательную модель: ${Math.min(i + 1, n)} из ${n}` : ''; render(); } });
+        if (importing !== imp || !imp.whole) return;
+        imp.whole = { ...imp.whole, ...r, progress: '' };
+        return render();
+      }
+      if (act === 'wholeback') { delete importing.whole; return render(); }
+      if (act === 'wholeall') { for (const p of importing.whole.plan) { p.kind = 'self'; p.sure = true; } return render(); }
+      if (act === 'wholego') {
+        const w = importing.whole;
+        const r = await api().importBookAsOne(importing.book, w.name, w.plan);
+        note = `Анкета «${w.name}» из «${importing.book}»: разделов ${r.sections}${r.dropped ? `, убрано лишних ${r.dropped}` : ''}${r.npc ? `, NPC ${r.npc}` : ''}${r.places ? `, мест ${r.places}` : ''}${r.skipped ? `, не влезло записей: ${r.skipped}` : ''}`;
+        importing = null; return render();
       }
       if (act === 'impgo') { const before = new Set(api().get().cards.map(c => c.id)); const r = await api().importBook(importing.book, [...importing.pick]); note = `Новых: ${r.created}, обновлено: ${r.updated}`; importing = null; return render(); }
       if (act === 'delcard') {
@@ -421,7 +464,7 @@ export function startCardsWindow(deps) {
       if (act === 'noimg') return void api().updateCard(selected, { image: '' });
       if (act === 'addsec') { api().addSection(selected); return; }
       if (act === 'delsec') { if (window.confirm('Удалить раздел?')) api().removeSection(selected, secOf(t)); return; }
-      if (act === 'reload') { const c = api().get().cards.find(x => x.id === selected); const r = await api().importBook(c.source.book, [c.name]); note = `Обновлено разделов из лорбука «${c.source.book}»`; render(); return; }
+      if (act === 'reload') { const c = api().get().cards.find(x => x.id === selected); if (c.source?.whole) await api().reloadWhole(c.id); else await api().importBook(c.source.book, [c.name]); note = `Обновлено разделов из лорбука «${c.source.book}»`; render(); return; }
     } catch (error) { note = `Ошибка: ${error?.message ?? error}`; if (importing) importing.error = note; render(); }
   };
   const onChange = async event => {
@@ -431,6 +474,13 @@ export function startCardsWindow(deps) {
       if (d.book !== undefined) { if (!el.value) return; const mine = importing = { book: el.value, found: null, error: '' }; render(); const found = await api().previewBook(mine.book); if (importing !== mine) return; importing = { book: el.value, found, pick: new Set(found.filter(f => !f.exists).map(f => f.name)), error: '' }; return render(); }
       if (d.impm !== undefined) { if (el.checked) importing.pick.add(d.impm); else importing.pick.delete(d.impm); return render(); }
       if (d.imp !== undefined) { if (el.checked) importing.pick.add(d.imp); else importing.pick.delete(d.imp); return render(); }
+      if (d.wbkind !== undefined) {
+        const p = importing?.whole?.plan?.[Number(d.wbkind)];
+        if (p && WHOLE_KINDS.includes(el.value)) { p.kind = el.value; p.sure = true; if ((p.kind === 'person' || p.kind === 'place') && !p.name) p.name = p.label.split(/\s*[:—–]\s+/)[0].slice(0, 80); annotateWholePlaces([p], shared.scene?.get().placeNodes ?? [], shared.scene?.get().placeLinks ?? [], importing.book); }
+        return render();
+      }
+      if (d.wblink !== undefined) { const p = importing?.whole?.plan?.[Number(d.wblink)]; if (p) { p.matchId = el.value; p.link = Boolean(el.value); } return render(); }
+      if (d.wbname !== undefined) { const p = importing?.whole?.plan?.[Number(d.wbname)]; if (p) p.name = el.value.trim().slice(0, 80); return; }
       if (d.cardName !== undefined) return void api().updateCard(selected, { name: el.value });
       if (d.cardAlias !== undefined) return void api().updateCard(selected, { aliases: el.value });
       if (d.wiki !== undefined) return void api().updateCard(selected, { wiki: { [d.wiki]: el.value } });

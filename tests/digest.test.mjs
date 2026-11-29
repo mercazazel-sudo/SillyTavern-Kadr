@@ -55,3 +55,14 @@ test('откат сводки к снимку, который ещё не вкл
   assert.equal(rewindSnapshots(d, 31), null);
   assert.deepEqual(rewindSnapshots({ text: 'X', upto: 9, snaps: [] }, 3), { upto: -1, text: '', snaps: [] });
 });
+
+test('whyNothing: объясняет, почему сжимать нечего', async () => {
+  const { whyNothing, edgeSnippet } = await import('../src/core/digest.js');
+  const chat = Array.from({ length: 10 }, (_, i) => ({ mes: `сообщение ${i}`, is_user: i % 2 === 0, is_system: false }));
+  assert.equal(whyNothing({ chat, upto: 9, keep: 6 }).code, 'covered');
+  assert.equal(whyNothing({ chat, upto: 5, keep: 6 }).code, 'kept');
+  assert.match(whyNothing({ chat, upto: 5, keep: 6 }).text, /последние 6/);
+  assert.equal(whyNothing({ chat, upto: 1, keep: 6, runs: [{ index: 3, state: 'идёт' }] }).code, 'unparsed');
+  assert.equal(whyNothing({ chat, upto: 1, keep: 6, batch: 6 }).code, 'batch');
+  assert.equal(edgeSnippet([{ mes: '<b>Привет</b> *мир*, это длинное сообщение для проверки обрезки по словам' }], 0, 20), 'Привет мир, это…');
+});

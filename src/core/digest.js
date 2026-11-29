@@ -42,6 +42,36 @@ export function pickBatch({ chat, upto = -1, keep = 6, batch = 6, runs = [] }) {
 }
 
 /**
+ * Почему сжимать нечего: человеческим языком, одной фразой. Те же правила, что в pickBatch.
+ * Возвращает { code, text }: code один из 'covered' (всё до конца уже в сводке), 'kept' (остались только последние keep),
+ * 'unparsed' (ответ ещё не разобран Архивариусом), 'batch' (набралось меньше пачки).
+ */
+export function whyNothing({ chat, upto = -1, keep = 6, batch = 6, runs = [] }) {
+  const all = promptIndexes(chat);
+  const after = all.filter(i => i > upto);
+  if (!after.length) return { code: 'covered', text: 'Всё до конца чата уже в сводке.' };
+  const keptFrom = Math.max(0, all.length - keep);
+  const kept = new Set(all.slice(keptFrom));
+  const free = after.filter(i => !kept.has(i));
+  if (!free.length) return { code: 'kept', text: `После сводки осталось ${after.length} сообщ., и все они входят в последние ${keep}, которые всегда остаются как есть. Чтобы свернуть и их, уменьшите «Оставлять последних» (сейчас ${keep}, минимум ${DIGEST_LIMITS.keep[0]}).` };
+  const byIndex = new Map((runs ?? []).map(r => [r.index, r]));
+  for (const i of free) {
+    const m = chat[i];
+    if (m?.is_user) continue;
+    const row = byIndex.get(i);
+    if (row && !OK_STATES.has(row.state)) return { code: 'unparsed', text: `Архивариус ещё не разобрал ответ № ${i + 1} (${row.state || 'в работе'}): сводка не обгоняет журнал. Разберите его, и сжатие пойдёт дальше.` };
+  }
+  return { code: 'batch', text: `Можно сжать ${free.length} сообщ., но пачка от ${batch}. Нажмите «Сжать сейчас» ещё раз, он берёт всё, что есть.` };
+}
+
+/** Первые слова сообщения под номером index, чтобы было видно, до какого места дошла сводка. */
+export function edgeSnippet(chat, index, max = 70) {
+  const m = (chat ?? [])[index];
+  const t = String(m?.mes ?? '').replace(/<[^>]*>/g, ' ').replace(/[\s⠀]+/g, ' ').replace(/[*_`~#]+/g, '').trim();
+  return t.length > max ? `${t.slice(0, max).replace(/\s+\S*$/, '')}…` : t;
+}
+
+/**
  * Сколько первых сообщений вырезать из запроса. coreChat: сообщения запроса (копии), chat: настоящий чат.
  * Вырезаются только те, что уже вошли в сводку (index <= upto) и не входят в последние keep. Если запрос не совпадает с чатом
  * (другое число сообщений, другие даты), не режем ничего: лучше лишние токены, чем потерянный текст.

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { normalizeInventory } from '../src/core/inventory.js';
 import { equipment, wear, unwear, findGear, gearLine, wardrobeOf, backpackOf } from '../src/core/gear.js';
@@ -78,8 +79,14 @@ test('wtype переживает нормализацию только у ору
   assert.equal(normalizeItem({ id: 'c', name: 'Плащ', kind: 'gear', slot: 'cloak', wtype: 'mace' }).wtype, undefined);
 });
 test('у каждого вида оружия есть значок и подпись; значок возвращает span-маску, для неизвестного пусто', () => {
-  assert.deepEqual([...WEAPON_ICON_IDS].sort(), [...WEAPON_IDS].sort());
-  for (const k of WEAPON_KINDS) { assert.ok(k.ru); assert.match(weaponIcon(k.id), /^<span class="wi" role="img" style="--wi:url\('.+\/assets\/weapons\/[a-z]+\.png'\)"><\/span>$/); }
+  // значок есть у тех видов, чей рисунок лежит в assets/weapons; у вида без рисунка значок пустой, окно покажет общий
+  const art = id => existsSync(new URL(`../assets/weapons/${id}.png`, import.meta.url));
+  assert.deepEqual([...WEAPON_ICON_IDS].sort(), WEAPON_IDS.filter(art).sort());
+  for (const k of WEAPON_KINDS) {
+    assert.ok(k.ru);
+    if (art(k.id)) assert.match(weaponIcon(k.id), /^<span class="wi" role="img" style="--wi:url\('.+\/assets\/weapons\/[a-z]+\.png'\)"><\/span>$/);
+    else assert.equal(weaponIcon(k.id), '');
+  }
   assert.equal(weaponIcon('laser'), '');
 });
 
@@ -191,8 +198,14 @@ test('ctype переживает нормализацию только у оде
   assert.equal(normalizeItem({ id: 'c', name: 'Меч', kind: 'weapon', ctype: 'robe' }).ctype, undefined);
 });
 test('у каждого вида одежды есть значок, подпись и слот; значки для неизвестного нет', () => {
-  assert.deepEqual([...CLOTH_ICON_IDS].sort(), [...CLOTHING_IDS].sort());
-  for (const k of CLOTHING_KINDS) { assert.ok(k.ru); assert.match(clothIcon(k.id), /^<img class="ci" src=".+\/assets\/clothes\/[a-z0-9]+\.png"/); }
+  const art = id => existsSync(new URL(`../assets/clothes/${id === 'camp' ? 'camp1' : id}.png`, import.meta.url));
+  assert.deepEqual([...CLOTH_ICON_IDS].sort(), CLOTHING_IDS.filter(art).sort());
+  for (const k of CLOTHING_KINDS) {
+    assert.ok(k.ru);
+    assert.ok(k.slot);
+    if (art(k.id)) assert.match(clothIcon(k.id), /^<img class="ci" src=".+\/assets\/clothes\/[a-z0-9]+\.png"/);
+    else assert.equal(clothIcon(k.id), '');
+  }
   assert.equal(clothIcon('spacesuit'), '');
   assert.deepEqual(clothingForSlot('feet').map(k => k.id), ['sabatons', 'boots', 'shoes']);
 });

@@ -192,6 +192,7 @@ export const HEAT_ACTS = Object.freeze([
   { id: 'oral', ru: 'Оральный', hint: 'оральные ласки', en: 'oral play' },
   { id: 'anal', ru: 'Анальный', hint: 'анальный', en: 'anal intercourse' },
   { id: 'masturbation', ru: 'Мастурбация', hint: 'самоласки одного из героев или друг перед другом', en: 'self-pleasure, by one character or in front of each other' },
+  { id: 'mutual', ru: 'Взаимная мастурбация', hint: 'руками друг другу, взаимно', en: 'mutual manual stimulation, each touching the other' },
   { id: 'fingering', ru: 'Фингеринг', hint: 'пальцами, с проникновением', en: 'fingers inside, manual penetration', more: true },
   { id: 'frottage', ru: 'Фроттаж', hint: 'тесно прижавшись, трение друг о друга', en: 'pressed close, rubbing against each other', more: true },
   { id: 'intercrural', ru: 'Интеркруральный коитус', hint: 'между бёдер, без проникновения', en: 'between the thighs, no penetration', more: true },

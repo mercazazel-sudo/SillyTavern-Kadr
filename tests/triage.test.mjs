@@ -54,6 +54,38 @@ test('новые записи по списку виденных', () => {
   assert.equal(buildTriageRequest(cand).length, 2);
 });
 
+import { matchPlace, annotateMatches } from '../src/core/triage.js';
+const nodes = [
+  { id: 'n1', name: 'Лагерь гоблинов', kind: 'place', aliases: [] },
+  { id: 'n2', name: 'Подземный город (Underdark)', kind: 'place', aliases: ['Underdark'] },
+  { id: 'n3', name: 'Храм Баала', kind: 'folder', aliases: [] },
+  { id: 'n4', name: 'Дом', kind: 'place', aliases: [] },
+];
+test('сверка с картой: точное совпадение, по псевдониму и похожее', () => {
+  assert.equal(matchPlace('Лагерь гоблинов', nodes).node.id, 'n1');
+  assert.equal(matchPlace('лагерь  Гоблинов!', nodes).exact, true);
+  assert.equal(matchPlace('Underdark', nodes).node.id, 'n2');
+  const similar = matchPlace('Подземный город', nodes);
+  assert.equal(similar.node.id, 'n2');
+  assert.equal(similar.exact, true);                         // скобка в названии отбрасывается: это то же название
+  const part = matchPlace('Лагерь гоблинов у реки', nodes);
+  assert.equal(part.node.id, 'n1');
+  assert.equal(part.exact, false);
+});
+test('сверка с картой: группы и слишком короткие совпадения не считаются', () => {
+  assert.equal(matchPlace('Храм Баала', nodes), null);       // папка
+  assert.equal(matchPlace('Дом Скорби', nodes), null);       // одно слово «Дом» короче шести знаков
+  assert.equal(matchPlace('', nodes), null);
+});
+test('пометки плана: связать по умолчанию', () => {
+  const plan = [{ kind: 'place', name: 'Лагерь гоблинов' }, { kind: 'place', name: 'Гримфордж' }, { kind: 'person', name: 'Анна' }];
+  annotateMatches(plan, nodes);
+  assert.equal(plan[0].matchId, 'n1');
+  assert.equal(plan[0].link, true);
+  assert.equal(plan[1].matchId, undefined);
+  assert.equal(plan[2].matchId, undefined);
+});
+
 // ---------- F2: оценка без модели на лорбуке об одном персонаже ----------
 const about = 'He keeps it close. His hand lingers, and she knows him.';
 

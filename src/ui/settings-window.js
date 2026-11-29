@@ -34,7 +34,6 @@ export function startSettingsWindow(deps) {
   fetch(new URL('../../manifest.json', import.meta.url)).then(r => r.json()).then(j => { version = String(j?.version ?? ''); if (shell.isOpen) render(); }).catch(() => { /* версия не показывается */ });
   let testNote = '';
   let modelNames = [];
-  let tab = 'main';           // 'main': основные настройки, 'data': данные (что уходит модели, запросы, ошибки)
   let boundNames = null;      // лорбуки, привязанные к чату и персонажу (подгружаются при открытии вкладки)
 
   const fateFlag = (key, label) => `<label class="sj-chk"><input type="checkbox" data-fate="${key}" ${settings.fate[key] ? 'checked' : ''}><span>${esc(label)}</span></label>`;
@@ -89,6 +88,9 @@ export function startSettingsWindow(deps) {
     return `<div class="sj-lbl">Архивариус</div>
       <div class="sj-sub" style="margin-bottom:6px">Малые запросы на вспомогательной модели после ответа рассказчика. Сам ничего не записывает: предлагает, ты нажимаешь «Записать».</div>
       <label class="sj-row">Вспомогательная модель<select data-aux="mode">${mode}</select></label>${fields}
+      ${aux.mode !== 'off' ? `<label class="sj-row">Рассуждение вспомогательной модели<select data-aux="effort" aria-label="Рассуждение">${[['', 'не указывать (как у модели по умолчанию)'], ['minimal', 'минимальное'], ['low', 'низкое'], ['medium', 'среднее'], ['high', 'высокое']].map(([v, ru]) => `<option value="${v}"${(aux.effort ?? '') === v ? ' selected' : ''}>${ru}</option>`).join('')}</select></label>
+      <div class="sj-sub" style="margin:-4px 0 8px">Архивариусу нужен короткий JSON, длинные рассуждения только удорожают разбор. Низкое или минимальное обычно сокращает вывод в разы. Работает, если провайдер понимает reasoning_effort.</div>
+      ${aux.mode === 'custom' ? `<details class="sj-more"><summary>Свои параметры запроса (YAML)</summary><textarea data-aux="extra" rows="3" placeholder="например: reasoning_effort: low" aria-label="Параметры запроса" style="width:100%">${esc(aux.extra ?? '')}</textarea><div class="sj-sub">Строки добавляются в тело запроса к провайдеру, как «Additional Parameters» в Таверне.</div></details>` : ''}` : ''}
       ${aux.mode !== 'off' ? `<label class="sj-chk"><span>Лимит ответа</span><input type="number" data-aux="maxTokens" min="256" max="32000" value="${aux.maxTokens}" style="width:80px"><span>токенов (с запасом под рассуждения)</span></label>
       <label class="sj-chk"><input type="checkbox" data-auxflag="fallbackToMain" ${aux.fallbackToMain ? 'checked' : ''}><span>Если не ответила, спросить основную модель чата</span></label>
       <div class="sj-add"><button class="sj-btn sj-pri" data-act="test">Проверить связь</button><button class="sj-btn" data-act="copykulisy" title="Взять подключение из настроек Кулис">Взять из Кулис</button></div>
@@ -149,9 +151,9 @@ export function startSettingsWindow(deps) {
     const applyNow = [['autoApplyScene', 'Состав кадра'], ['autoApplyRelations', 'Отношения'], ['autoApplyItems', 'Вещи'], ['autoApplyBody', 'Приметы и раны'], ['autoApplyPlace', 'Место'], ['autoApplyJournal', 'Записи журнала', 'новые квесты только по подтверждению']];
     if (FEATURES.secrets) applyNow.splice(5, 0, ['autoApplyKnow', 'Знания']);
     return [
-      { id: 'sections', icon: '▦', title: 'Разделы', sub: 'что показывать в меню «К»', keys: 'разделы меню журнал карта скрыть отключить', html: `${group('Меню', trow('flag', 'hub', 'Кнопка «К» с меню', 'без неё разделы открываются из шторки над полем ввода'))}${group('Показывать в меню', `${trow('flag', 'showJournal', 'Журнал', 'квесты, зацепки, записи')}${trow('flag', 'showMap', 'Карта', 'места, приметы, перемены')}`, 'Выключенный раздел пропадает из меню. Данные остаются, их можно вернуть тумблером.')}` },
+      { id: 'sections', icon: '▦', title: 'Разделы', sub: 'что показывать в меню «К»', keys: 'разделы меню журнал карта скрыть отключить', html: `${group('Меню', trow('flag', 'hub', 'Кнопка «К» с меню', 'без неё разделы открываются из шторки над полем ввода'))}${group('Показывать в меню', `${trow('flag', 'showJournal', 'Журнал', 'квесты, зацепки, записи')}${trow('flag', 'showMap', 'Карта', 'места, приметы, перемены')}`, 'Выключенный раздел пропадает из меню. Данные остаются, их можно вернуть тумблером.')}${FEATURES.world ? group('Окно «Мир»', trow('flag', 'worldEnabled', 'Окно «Мир»', 'вики по лорбукам; включается после перезагрузки страницы')) : ''}` },
       { id: 'look', icon: '◐', title: 'Внешний вид', sub: 'цвет окон, строка Кадра', keys: 'цвет палитра тема строка счётчик дней телефонный вид мобильный',
-        html: `${group('Телефонный вид', mobileSelect())}${group('Цвет окон', themesHtml())}${group('Строка Кадра', `${trow('flag', 'strip', 'Строка у поля ввода', 'время, дата и режим над полем ввода')}${trow('flag', 'dayCounter', 'Счётчик дней', 'Д1, Д2… в шторке строки')}`)}` },
+        html: `${group('', mobileSelect())}${group('', themesHtml())}${group('Строка Кадра', `${trow('flag', 'strip', 'Строка у поля ввода', 'время, дата и режим над полем ввода')}${trow('flag', 'dayCounter', 'Счётчик дней', 'Д1, Д2… в шторке строки')}`)}` },
       { id: 'teller', icon: '✉', title: 'Что видит рассказчик', sub: 'какие блоки уходят в запрос', keys: 'рассказчик запрос блок время место праздник квесты кадр отношения тайны анкеты раны вещи погода напряжение карточка правила вес бюджет токены',
         html: `${sizesHtml(info)}${group('Мир', `${trow('flag', 'sendBlock', 'Время и место', 'дата, время суток, где герои')}${trow('flag', 'sendHolidays', 'Праздник дня')}${trow('flag', 'sendQuests', 'Идущие квесты')}${trow('flag', 'sendWeather', 'Погода')}${trow('flag', 'sendTension', 'Напряжение', 'на «спокойно» не отправляется')}`)}${group('Люди', `${trow('flag', 'sendCast', 'Кто в кадре')}${trow('flag', 'sendRelations', 'Отношения', 'только тех, кто в кадре')}${trow('flag', 'sendCards', 'Анкеты', 'заменяют записи лорбука')}${trow('flag', 'sendBody', 'Состояние и раны', 'тех, кто в кадре')}${trow('flag', 'sendInventory', 'Вещи', 'тех, кто в кадре')}${FEATURES.secrets ? trow('flag', 'sendKnowledge', 'Тайны', 'кто что знает, знакомства, погибшие') : ''}`)}${group('Игра', `${FEATURES.fate ? trow('flag', 'sendFate', 'd20 жизни', 'режим, подсказки, броски') : ''}${trow('flag', 'sendPlaces', 'Карточка места')}${trow('flag', 'shortRules', 'Краткие правила', 'легче промпт на ~550 токенов, но правила короче')}`)}${group('Вес запроса, знаков', `${stepRow('relationsBudget', 'Отношения')}${FEATURES.secrets ? stepRow('knowledgeBudget', 'Тайны') : ''}${stepRow('cardsBudget', 'Анкеты', 'токенов примерно треть')}`)}` },
       { id: 'arch', icon: '✎', title: 'Архивариус', sub: 'вспомогательная модель, что разбирать', keys: 'архивариус модель запросы профиль ключ задачи журнал отношения вещи раны место',
@@ -182,14 +184,23 @@ export function startSettingsWindow(deps) {
     win.innerHTML = `<div class="sj-wh"><button class="sj-btn sj-back" data-spage="" aria-label="К разделам">‹</button><h2>${esc(cur.title)}</h2>${close}</div><div class="sj-smob">${cur.html}</div>`;
   }
 
+  /** Компьютер: слева список разделов с поиском, справа выбранный раздел теми же группами и строками, что на телефоне. */
+  function renderDesktop(info) {
+    const sections = mobileSections(info);
+    const cur = sections.find(x => x.id === page) ?? sections.find(x => x.id === 'look') ?? sections[0];
+    page = cur.id;
+    const nav = sections.map(x => `<button type="button" class="sj-srow sj-snavi${x.id === cur.id ? ' on' : ''}" data-spage="${x.id}" data-keys="${esc(`${x.title} ${x.sub} ${x.keys}`.toLowerCase())}"><span class="ic">${x.icon}</span><span class="tx"><b>${esc(x.title)}</b><small>${esc(x.sub)}</small></span></button>`).join('');
+    win.innerHTML = `<div class="sj-wh"><h2>Настройки</h2><span class="sj-sub">Кадр${version ? `, версия ${esc(version)}` : ''}</span><button class="sj-btn sj-x" data-act="close" aria-label="Закрыть">×</button></div>
+      <div class="sj-sdesk"><nav class="sj-snav" aria-label="Разделы настроек"><input class="sj-ssearch" data-ssearch type="search" placeholder="Найти настройку" aria-label="Найти настройку" autocomplete="off">${nav}<div class="sj-sub" data-snone hidden>Ничего не найдено.</div></nav>
+        <div class="sj-spage"><h3>${esc(cur.title)}</h3>${cur.html}</div></div>`;
+  }
+
   function render() {
     const info = scene()?.get();
     if (!info?.hasChat) { shell.close(); return; }
     shell.theme(info.state.calendar);
     if (isMobile()) { renderMobile(info); return; }
-    const tabs = `<div class="sj-filters" style="padding:0 18px 4px"><button class="sj-tab" data-stab="main" aria-pressed="${tab === 'main'}">Основные настройки</button><button class="sj-tab" data-stab="data" aria-pressed="${tab === 'data'}">Данные</button></div>`;
-    win.innerHTML = `<div class="sj-wh"><h2>Настройки</h2><span class="sj-sub">Кадр${version ? `, версия ${esc(version)}` : ''}</span><button class="sj-btn sj-x" data-act="close" aria-label="Закрыть">×</button></div>${tabs}
-      <div class="sj-sbody">${tab === 'data' ? dataHtml(info) : mainHtml(info)}</div>`;
+    renderDesktop(info);
   }
 
   const mobileSelect = () => `<label class="sj-row">Телефонный вид<select data-mmode aria-label="Телефонный вид">${[['auto', 'Сам: по экрану и устройству'], ['on', 'Всегда включён'], ['off', 'Выключен']].map(([v, ru]) => `<option value="${v}"${mobileMode() === v ? ' selected' : ''}>${ru}</option>`).join('')}</select></label><div class="sj-sub" style="margin:-4px 0 10px">Если телефонный вид не включился сам (например, браузер на телефоне открыт как «версия для компьютера»), выберите «Всегда включён».</div>`;
@@ -210,21 +221,6 @@ export function startSettingsWindow(deps) {
     return themes;
   }
 
-  /** Основные настройки: слева как расширение работает, справа модель Архивариуса, лорбуки, персона и чат. */
-  function mainHtml(info) {
-    const themes = themesHtml();
-    return `<div class="sj-scol">
-        ${mobileSelect()}
-        <div class="sj-add" style="margin-bottom:10px"><button class="sj-btn" data-act="setup" title="Персона, мир и первый день, лорбуки: пошаговая настройка">Мастер первой настройки</button></div>
-        ${themes}
-        ${MAIN_GROUPS.map(([title, items]) => `<div class="sj-lbl" style="margin-top:10px">${title}</div>${items.map(([k, l]) => flag(k, l)).join('')}`).join('')}
-        ${FEATURES.fate ? `<div class="sj-lbl" style="margin-top:10px">d20 жизни</div>${fateFlagsHtml()}` : ''}
-        <div class="sj-lbl" style="margin-top:10px">Время и напряжение</div>
-        ${timeHtml()}
-        ${boundHtml()}
-      </div><div class="sj-scol">${chronicleHtml()}<div style="height:14px"></div>${chatHtml(info)}</div>`;
-  }
-
   /** Лорбуки, привязанные к чату и персонажу: только их читает расширение. */
   function boundHtml() {
     const list = boundNames === null ? '<div class="sj-sub">Определяю…</div>'
@@ -235,15 +231,6 @@ export function startSettingsWindow(deps) {
       ${flag('cardsOnlyBound', 'Читать только привязанные лорбуки (рекомендуется)')}
       ${flag('personaBookStrict', 'Лорбук персоны читается, только если в чат вошла привязанная к чату персона')}
       `;
-  }
-
-  /** Данные: что уходит модели (по блокам, с весом) и запросы с ошибками. */
-  function dataHtml(info) {
-    const sizes = sizesHtml(info);
-    return `<div class="sj-scol">
-        ${DATA_GROUPS.map(([title, items]) => `<div class="sj-lbl" style="margin-top:10px">${title}</div>${sizes}${items.filter(([k]) => (k !== 'sendKnowledge' || FEATURES.secrets) && (k !== 'sendFate' || FEATURES.fate)).map(([k, l]) => flag(k, l)).join('')}`).join('')}
-        ${budgetsHtml()}
-      </div><div class="sj-scol">${sentHtml(info, settings, shared)}<div style="height:14px"></div>${changesHtml(info)}<div style="height:14px"></div>${diagnosticsHtml(shared)}</div>`;
   }
 
   const clampNum = (key, raw) => (key === 'cardsBudget' ? Math.min(Math.max(Math.round(Number(raw) || 12000), 1000), 40000) : Math.min(Math.max(Math.round(Number(raw) || 0), 0), key === 'stepMinutes' ? 1440 : 20));
@@ -293,8 +280,6 @@ export function startSettingsWindow(deps) {
       if (event.target.closest('[data-themecolor]')) { markPalette(); return; }
       render(); return;
     }
-    const st = event.target.closest('[data-stab]');
-    if (st) { tab = st.dataset.stab; render(); if (tab === 'main') loadBound(); return; }
     const undo = event.target.closest('[data-undo]');
     if (undo) { scene().revertLog(undo.dataset.undo); render(); return; }
     const act = event.target.closest('[data-act]')?.dataset.act;
@@ -324,7 +309,7 @@ export function startSettingsWindow(deps) {
     boundNames = null;
     const pending = shared.cards?.boundBooks?.();
     if (!pending) { boundNames = []; return; }
-    pending.then(list => { boundNames = list ?? ['все лорбуки (ограничение снято)']; if (shell.isOpen && (isMobile() ? page === 'chat' : tab === 'main')) render(); }).catch(() => { boundNames = []; });
+    pending.then(list => { boundNames = list ?? ['все лорбуки (ограничение снято)']; if (shell.isOpen && page === 'chat') render(); }).catch(() => { boundNames = []; });
   }
   /** Подсветка выбранной карточки без перерисовки окна. */
   const markPalette = () => { const cur = getTheme(); for (const el of win.querySelectorAll('[data-theme]')) { const on = el.dataset.theme === cur; el.classList.toggle('on', on); el.setAttribute('aria-checked', String(on)); } };
@@ -373,7 +358,7 @@ export function startSettingsWindow(deps) {
 
   // на вкладке «Данные» запросы и ошибки обновляются сами, пока не печатаешь в поле
   const timer = setInterval(() => {
-    if (!shell.isOpen || (isMobile() ? page !== 'data' : tab !== 'data')) return;
+    if (!shell.isOpen || page !== 'data') return;
     if (win.contains(document.activeElement) && /^(INPUT|SELECT)$/.test(document.activeElement.tagName)) return;
     try { render(); } catch { /* окно закрывается */ }
   }, 3000);

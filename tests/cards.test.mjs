@@ -111,7 +111,9 @@ test('записи лорбука подключённых карточек от
 });
 
 const lorePath = './local-only/missing.json';
-test('настоящий лорбук персонажей разбирается в карточки', { skip: !existsSync(lorePath) }, () => {
+// живой лорбук: если его записи выключены (так бывает намеренно, анкеты уже собраны), тест пропускается
+const loreLive = existsSync(lorePath) && Object.values(JSON.parse(readFileSync(lorePath, 'utf8')).entries ?? {}).some(e => !e.disable);
+test('настоящий лорбук персонажей разбирается в карточки', { skip: !loreLive }, () => {
   const w = JSON.parse(readFileSync(lorePath, 'utf8'));
   const cards = cardsFromBook(Object.values(w.entries), 'Врата Балдура 3 - Персонажи');
   assert.ok(cards.length >= 10);

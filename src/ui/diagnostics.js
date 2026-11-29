@@ -19,9 +19,13 @@ function ownHtml(ch) {
   const verdict = !recent.length ? `За последние 10 минут расширение не отправляло запросов (${ago}): плашка «Too Many Requests» в это время к нему не относится.`
     : main ? `Основной модели расширение за 10 минут коснулось ${main} раз (запасной путь): это могло добавить нагрузки.`
       : `Основную модель расширение не трогало: все ${recent.length} запросов за 10 минут ушли на вспомогательную${limits ? `, из них с лимитом: ${limits}` : ''}.`;
-  const lines = log.slice(-8).reverse().map(r => `<tr><td>${clock(r.at)}</td><td>${esc(r.where)}</td><td>${r.ok ? 'ок' : r.limit ? bad('лимит (429)') : bad('ошибка')}</td><td>${(r.ms / 1000).toFixed(1)} с</td></tr>`).join('');
-  return `<div class="sj-sub" style="margin-bottom:6px">${esc(verdict)}</div>
-    ${lines ? `<table class="sj-hist"><thead><tr><th>Время</th><th>Куда</th><th>Итог</th><th>Длилось</th></tr></thead><tbody>${lines}</tbody></table>` : ''}`;
+  const tok = r => (r.tin || r.tout ? `${r.tin} / ${r.tout}${r.think ? ` (мысли ${r.think})` : ''}` : '<span class="sj-sub">нет данных</span>');
+  const lines = log.slice(-8).reverse().map(r => `<tr><td>${clock(r.at)}</td><td>${esc(r.where)}</td><td>${r.ok ? 'ок' : r.limit ? bad('лимит (429)') : bad('ошибка')}</td><td>${(r.ms / 1000).toFixed(1)} с</td><td>${tok(r)}</td></tr>`).join('');
+  const withTok = log.filter(r => r.tin || r.tout);
+  const sumIn = withTok.reduce((n, r) => n + (r.tin || 0), 0), sumOut = withTok.reduce((n, r) => n + (r.tout || 0), 0);
+  const totals = withTok.length ? `<div class="sj-sub" style="margin-bottom:6px">Токены вспомогательной модели с момента загрузки страницы (запросов: ${withTok.length}): ввод ${sumIn}, вывод ${sumOut}${sumIn + sumOut ? `, вывод это ${Math.round(sumOut / (sumIn + sumOut) * 100)}% всех токенов` : ''}. Вывод у большинства провайдеров дороже ввода: если он намного больше сотен токенов на запрос, модель тратит их на рассуждение.</div>` : '';
+  return `<div class="sj-sub" style="margin-bottom:6px">${esc(verdict)}</div>${totals}
+    ${lines ? `<table class="sj-hist"><thead><tr><th>Время</th><th>Куда</th><th>Итог</th><th>Длилось</th><th>Ввод / вывод</th></tr></thead><tbody>${lines}</tbody></table>` : ''}`;
 }
 
 /** Все запросы к моделям, ушедшие с этой страницы. */
