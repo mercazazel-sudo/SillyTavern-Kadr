@@ -14,7 +14,7 @@ import { findNode, pathOf } from './places.js';
 import { dossier, pairKey } from './secrets.js';
 import { findAcrossScripts } from './names.js';
 
-const REPLY_CAP = 4000;
+const REPLY_CAP = 12000;                  // ответы бывают по 8–9 тысяч знаков: перемены на теле часто в самом начале
 const USER_CAP = 800;
 export const MAX_DELTA = 15;
 
@@ -126,7 +126,7 @@ Player's last message:
 ${clipTail(userText, USER_CAP) || '(none)'}
 
 Narrator's reply:
-${clipTail(reply, REPLY_CAP)}
+${clipReply(reply)}
 
 Return JSON: {"present":["<name>", ...],"new":[{"name":"<personal name>","aliases":["<other forms>"],"present":true|false}]}
 Capitalized words in the reply that are not on the known list: ${candidates.join(', ') || '(none)'}.
@@ -173,7 +173,7 @@ Player's last message:
 ${clipTail(userText, USER_CAP) || '(none)'}
 
 Narrator's reply:
-${clipTail(reply, REPLY_CAP)}
+${clipReply(reply)}
 
 Return JSON: {"changes":[{"op":"gain|lose|give","item":"<item name>","qty":1,"owner":"<name or party>","to":"<name, only for give>","note":"<optional short detail>"}]}
 Rules: record only what the reply SHOWS happening: gain = someone obtains an item (picks up, finds, takes from a body or chest, buys, receives, is gifted, or is newly shown holding, using or carrying a notable item that is not recorded yet); lose = it leaves the inventory (used up, dropped, sold, destroyed, stolen, left behind); give = it passes from one character to another (owner gives to "to"). Notable items are portable things with a use or value: weapons, tools, keys, books, letters and notes, maps, blueprints, artifacts, gems, coins, potions, scrolls, supplies, loot, containers. Do NOT record worn clothes, body parts, scenery, furniture, or trivial props (a cup, dust, a candle). "owner" is the character who has it (for gain: who gets it; for lose: who loses it), "party" for shared gear. Use names exactly as listed and the item's own name (a short noun phrase, in Russian). Do not repeat what is already recorded. At most 8 changes. Empty list when nothing changed hands.`;
@@ -190,7 +190,7 @@ export function parseItems(data, { people, items }) {
   const out = [];
   let work = items;
   let seq = 0;
-  for (const c of Array.isArray(data?.changes) ? data.changes.slice(0, 8) : []) {
+  for (const c of listOf(data).slice(0, 8)) {
     const op = ['gain', 'lose', 'give'].includes(c?.op) ? c.op : '';
     const name = clean(c?.item, 80);
     const owner = find(c?.owner);
@@ -227,6 +227,19 @@ const similarText = (a, b, names = []) => {
 };
 const MOOD_ALIASES = { angry: 'anger', furious: 'rage', afraid: 'fear', scared: 'fear', joy: 'happy', joyful: 'happy', anxious: 'nervous', worried: 'nervous', tense: 'nervous', sorrow: 'sad', upset: 'sad', relaxed: 'calm', злость: 'anger', ярость: 'rage', страх: 'fear', радость: 'happy', печаль: 'sad', спокойный: 'calm', нервный: 'nervous' };
 const similarTrace = (a, b) => { const x = new Set(stems(a)); return stems(b).filter(w => x.has(w)).length >= Math.min(2, Math.max(1, x.size)); };
+/** Слова совпадают с точностью до окончания: «Тарена» и «Тарен», «тифлинга» и «тифлинг». */
+const sameForm = (said, known) => {
+  const a = norm(said).trim(), b = norm(known).trim().split(/[\s(,/]+/)[0];
+  if (a.length < 3 || b.length < 3 || /\s/.test(a)) return false;
+  let same = 0;
+  while (same < a.length && a[same] === b[same]) same += 1;
+  return a === b || (same >= Math.max(4, b.length - 2) && a.length <= b.length + 3);
+};
+/** Кого модель назвала не по списку (падеж имени, другое имя, раса): только если из тех, кто в кадре, подходит ровно один. */
+const onlyMatch = (people, said) => {
+  const hits = people.filter(p => [p.name, ...(p.aliases ?? []), p.race].some(k => k && sameForm(said, k)));
+  return hits.length === 1 ? hits[0] : undefined;
+};
 export function buildTracesRequest({ people, bodies, reply, userText, dateLabel, items = [] }) {
   const list = people.map(p => {
     const b = bodies[p.id] ?? { conds: [], wounds: [] };
@@ -235,7 +248,8 @@ export function buildTracesRequest({ people, bodies, reply, userText, dateLabel,
     const wardrobe = gear.length ? `wardrobe: ${gear.map(g => `${g.name}${g.worn ? ' [worn]' : ''}`).join(', ')}` : '';
     const mood = b.mood ? `mood: ${(MOODS.find(m => m.id === b.mood.id) ?? MOODS[0]).en}` : '';
     const arousal = cleanArousal(b.arousal) ? `arousal: ${['', 'slight', 'noticeable', 'strong', 'overwhelming'][cleanArousal(b.arousal)]}` : '';
-    return `${p.name}${p.persona ? ' (player character)' : ''}: ${[...b.wounds.map(w => `wound: ${w}`), ...conds, mood, arousal, wardrobe].filter(Boolean).join('; ') || 'nothing recorded'}`;
+    const who = `${p.name}${p.persona ? ' (player character)' : ''}${p.race ? ` [race: ${p.race}]` : ''}${p.aliases?.length ? ` [also called: ${p.aliases.join(', ')}]` : ''}`;
+    return `${who}: ${[...b.wounds.map(w => `wound: ${w}`), ...conds, mood, arousal, wardrobe].filter(Boolean).join('; ') || 'nothing recorded'}`;
   }).join('\n');
   const user = `Date in the story: ${dateLabel}.
 Characters in the scene and what is already recorded on them:
@@ -245,19 +259,21 @@ Player's last message:
 ${clipTail(userText, USER_CAP) || '(none)'}
 
 Narrator's reply:
-${clipTail(reply, REPLY_CAP)}
+${clipReply(reply)}
 
 Return JSON: {"changes":[{"who":"<name>","kind":"mark|wound|clear|mood|arousal|wear|unwear","text":"short Russian phrase (for mood: ${MOOD_IDS.join('|')}; for arousal: none|slight|noticeable|strong|overwhelming; for wear and unwear: the item name exactly as in the wardrobe)","days":<integer>,"zone":"${ZONE_IDS.join('|')}","severity":<1-3>}]}
-Rules: "mark" = a visible lasting trace on a body or on what is worn that the reply SHOWS or newly establishes: bite marks, bruises, scratches, scars freshly made, being soaked, muddy, bloodied, shaking, exhausted. "days" = how long it plausibly lasts (soaked or muddy 1; bruise or bite marks 2-4; tired 1; use 0 only for permanent). "wound" = real damage with severity 1 (light), 2 (serious), 3 (grave) and the body "zone". "clear" = a recorded trace that the reply shows is gone (washed off, dried, healed, changed clothes): put the recorded text in "text". Use names exactly as listed, only characters from the list. Do not repeat what is already recorded. At most 6 changes; an empty list is right when nothing new is shown. Keep "text" short, in Russian, about what is seen ("след от укуса на шее", "рубаха вымокла под ливнем"). "mood" = the character's emotional state in this reply changed or is clearly shown: text is one of ${MOOD_IDS.join(", ")} and "severity" is how strong it is (1 slight, 2 noticeable, 3 strong); use "calm" when they settle down; only for a person who acts or speaks, never for the player character; skip it if it matches what is already recorded. "arousal" = how physically aroused the character visibly is in this reply (a flush, quickened breath, desire in words or touch): text is one of none, slight, noticeable, strong, overwhelming; use "none" when it clearly passes; only for a person who acts or speaks, never for the player character; skip it if it matches what is already recorded; judge only by what the text SHOWS, never guess. "wear" = a character puts on, draws or picks up an item that is IN THEIR WARDROBE list; "unwear" = takes it off, sheathes or drops it; use the exact wardrobe name; never invent items that are not on the list.`;
+Rules: "mark" = a visible lasting trace on a body or on what is worn that the reply SHOWS or newly establishes: bite marks, bruises, scratches, scars freshly made, being soaked, muddy, bloodied, shaking, exhausted. "days" = how long it plausibly lasts (soaked or muddy 1; bruise or bite marks 2-4; tired 1; use 0 only for permanent). "wound" = real damage with severity 1 (light), 2 (serious), 3 (grave) and the body "zone". "clear" = a recorded trace that the reply shows is gone (washed off, dried, healed, changed clothes): put the recorded text in "text". Only characters from the list. The reply may call someone by race, role, title or a pronoun: work out which listed character is meant, and in "who" write the listed name exactly. The list above is all that is recorded: go through every listed character, the player character first, and add every mark or wound the reply shows on them that is missing from the list, even if it appeared earlier in the story or the player mentioned it first (bruises on a neck described again are still missing until recorded). Do not repeat what is already recorded. At most 6 changes; an empty list is right when nothing new is shown. Keep "text" short, in Russian, about what is seen ("след от укуса на шее", "рубаха вымокла под ливнем"). "mood" = the character's emotional state in this reply changed or is clearly shown: text is one of ${MOOD_IDS.join(", ")} and "severity" is how strong it is (1 slight, 2 noticeable, 3 strong); use "calm" when they settle down; only for a person who acts or speaks, never for the player character; skip it if it matches what is already recorded. "arousal" = how physically aroused the character visibly is in this reply (a flush, quickened breath, desire in words or touch): text is one of none, slight, noticeable, strong, overwhelming; use "none" when it clearly passes; only for a person who acts or speaks, never for the player character; skip it if it matches what is already recorded; judge only by what the text SHOWS, never guess. "wear" = a character puts on, draws or picks up an item that is IN THEIR WARDROBE list; "unwear" = takes it off, sheathes or drops it; use the exact wardrobe name; never invent items that are not on the list.`;
   return [{ role: 'system', content: SYSTEM }, { role: 'user', content: user }];
 }
 /** Проверка: человек из списка, зона и тяжесть в пределах, повторы существующего отбрасываются, clear должен найти запись. */
-export function parseTraces(data, { people, bodies, items = [] }) {
+export function parseTraces(data, { people, bodies, items = [], onDrop = null }) {
   const find = name => { const n = norm(name); return people.find(p => [p.name, ...(p.aliases ?? [])].some(a => norm(a) === n)) ?? people.find(p => n.length >= 3 && norm(p.name).startsWith(n)) ?? (n ? findAcrossScripts(people, name) : undefined); };
+  const resolve = name => find(name) ?? onlyMatch(people, name);
   const out = [];
   const seen = new Set();
-  for (const c of Array.isArray(data?.changes) ? data.changes.slice(0, 6) : []) {
-    const p = find(c?.who);
+  for (const c of listOf(data).slice(0, 6)) {
+    const p = resolve(c?.who), before = out.length;
+    try {
     const kind = ['mark', 'wound', 'clear', 'mood', 'arousal', 'wear', 'unwear'].includes(c?.kind) ? c.kind : '';
     const text = clean(c?.text, 120);
     if (!p || !kind || text.length < 3) continue;
@@ -305,6 +321,10 @@ export function parseTraces(data, { people, bodies, items = [] }) {
       const sev = Math.min(Math.max(int(c?.severity) || 1, 1), 3);
       out.push({ kind: 'body', op: 'wound', personId: p.id, name: p.name, text, zone, sev, label: `${p.name}: рана — ${text} (${ZONES[zone].ru}, тяжесть ${sev})` });
     }
+    } finally {
+      // всё, что не дало записи, называется вслух: иначе не понять, почему на теле пусто
+      if (out.length === before) onDrop?.(c, p ? 'уже записано, ничего не меняет или заполнено неверно' : 'такого имени нет в кадре');
+    }
   }
   return out;
 }
@@ -322,7 +342,7 @@ Player's last message:
 ${clipTail(userText, USER_CAP) || '(none)'}
 
 Narrator's reply:
-${clipTail(reply, REPLY_CAP)}
+${clipReply(reply)}
 
 Return JSON: {"current":{"name":"<place name>","parent":"<known place or empty>"}|null,"traits":[{"place":"<place name>","text":"<short>"}],"notes":[{"place":"<place name>","text":"<short>"}]}
 Rules: "current" is where the party stands at the END of the reply. If it is a known place, use its name exactly; if it is a new place, give a short name (up to six words, no verbs) and the known place it lies inside as "parent" (empty if none fits). Put null when the party stays where it was. "traits" are lasting physical features of a place that the reply newly SHOWS (at most 3). "notes" are lasting changes or events that altered a place (a bridge collapsed, a door burned, a body left): at most 2. Never record weather, passing noises or people as traits. Short Russian phrases. Empty lists are right when nothing new is shown.`;
@@ -407,7 +427,7 @@ Player's last message:
 ${clipTail(userText, USER_CAP) || '(none)'}
 
 Narrator's reply:
-${clipTail(reply, REPLY_CAP)}
+${clipReply(reply)}
 
 Return JSON: {"events":[{"text":"<what happened, one short Russian sentence>","secret":true|false,"witnesses":["<name>"]}],"learned":[{"event":<number from the list>,"who":["<name>"],"from":"<name or empty>","how":"told|rumor"}],"met":[{"a":"<name>","b":"<name>","status":"known|seen"}],"deaths":[{"name":"<name>","note":"<how and when, short>"}]${watch ? ',"watch":"<see rules>"' : ''}}
 Rules: "events" = important facts the reply establishes that others may or may not know (a betrayal, a plan, a discovery, an oath, a killing, a revelation); "witnesses" = ONLY characters who saw or heard it happen; mark "secret" true when the characters are hiding it. "learned" = a recorded event that someone is TOLD or hears as rumour in this reply ("from" is who told them). "met" = two characters who introduced themselves or learned each other's names in this reply (known) or saw each other without names (seen). "deaths" = a character who dies in this reply (not the player character). Use names exactly as listed. At most 4 events, 4 learned, 3 met, 2 deaths. Empty lists are right when nothing like this happens.${watch ? ` "watch": the ${watch.device} is a floating observation device; ${watch.watcherName} sees and hears through it. If in THIS reply the ${watch.device} is clearly in the room with the characters, "watch" = one or two short Russian sentences about what it saw and heard (who said or did what, by name, keep key words of important speech); if it is gone, absent or only mentioned, "watch" = "". Do not list ${watch.watcherName} as a witness of other events unless he is really in the room.` : ''}`;
@@ -463,6 +483,12 @@ export function parseKnowledge(data, { people, knowledge, watch = null }) {
 
 // ---------- запросы ----------
 const clipTail = (s, n) => { const v = String(s ?? '').trim(); return v.length > n ? `…${v.slice(-n)}` : v; };
+/** Ответ рассказчика для модели: целиком, а совсем длинный режется посередине, чтобы остались и начало, и конец. */
+const clipReply = s => { const v = String(s ?? '').trim(), half = REPLY_CAP / 2; return v.length > REPLY_CAP ? `${v.slice(0, half)}
+…
+${v.slice(-half)}` : v; };
+/** Список изменений из ответа: модель то заворачивает его в { changes }, то присылает голым. */
+const listOf = data => (Array.isArray(data) ? data : Array.isArray(data?.changes) ? data.changes : []);
 const SYSTEM = 'You are a quiet chronicler for a roleplay. You read ONE reply of the narrator and record only what the text itself shows. Never invent, never guess feelings that are not shown, never record the player character\'s thoughts. Answer with a single JSON object and nothing else. Empty arrays are the right answer when nothing qualifies. Write all text values in Russian, short and concrete.';
 
 export function buildJournalRequest({ quests, reply, userText, dateLabel }) {
@@ -476,7 +502,7 @@ Player's last message:
 ${clipTail(userText, USER_CAP) || '(none)'}
 
 Narrator's reply:
-${clipTail(reply, REPLY_CAP)}
+${clipReply(reply)}
 
 Return JSON: {"entries":[{"quest":<number>,"text":"what happened that matters for this quest, one sentence"}],"leads":[{"quest":<number>,"lead":<number>,"state":"work|done|dead","note":"how it ended, short"}],"newQuests":[{"title":"short title","goal":"one sentence","leads":["optional lead"]}]}
 Rules: at most 3 entries, 3 lead changes and 1 new quest. "dead" means the lead is a dead end or failed. Add a new quest only when someone clearly gives the player a task or a clear goal appears; do not duplicate an existing quest. An entry must report a concrete event from the reply, not a summary of the whole scene.`;
@@ -496,7 +522,7 @@ Player's last message:
 ${clipTail(userText, USER_CAP) || '(none)'}
 
 Narrator's reply:
-${clipTail(reply, REPLY_CAP)}
+${clipReply(reply)}
 
 Return JSON: {"changes":[{"from":"<name>","to":"<name>","scale":"<one of: ${scales}>","delta":<integer, -${MAX_DELTA}..${MAX_DELTA}>,"evidence":"short quote or fact from the reply that justifies it","memory":"optional: a lasting memory worth keeping, one sentence"}],"moments":[{"between":["<name>","<name>"],"kind":"memory|tension","text":"<one short Russian sentence>","intensity":<1-5>}]}
 Rules: only characters from the present list. Judge the feeling of "from" toward "to" only if "from" saw or heard what happened. Evidence is required; without a clear sign in the text make no change. Typical delta is 2-6, 10+ only for a shattering event. Negative feelings (fear, resentment, hostility, jealousy, guilt, anxiety) rise on hurt, threat and betrayal and fall on reassurance; warm feelings rise on kindness, help and trust. At most 5 changes. "moments": when the reply establishes something the characters will REMEMBER together (a shared event, a promise, a rescue, a quarrel, a confession) give a "memory" between the participants; when it leaves something UNRESOLVED between them (a suspicion, an unanswered question, a threat, a debt) give a "tension". Use present characters only, at most 2 moments, one concrete sentence each, nothing for small talk.`;

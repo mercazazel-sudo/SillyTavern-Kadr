@@ -54,12 +54,12 @@ test('фильтр отношений: двое присутствующих, и
 });
 
 test('запросы: нумерация идущих квестов, только присутствующие, усечение длинного ответа', () => {
-  const m = buildJournalRequest({ quests, reply: 'x'.repeat(9000), userText: 'я иду', dateLabel: '22 Элесиаса' });
+  const m = buildJournalRequest({ quests, reply: 'x'.repeat(40000), userText: 'я иду', dateLabel: '22 Элесиаса' });
   assert.equal(m[0].role, 'system');
   assert.match(m[1].content, /\[1\] Поиски лекаря — Найти лекаря\./);
   assert.match(m[1].content, /\(1\) Кишка, торговка \[open\]; \(2\) Хальсин \[work\]/);
   assert.doesNotMatch(m[1].content, /Старое дело/);
-  assert.ok(m[1].content.length < 6500);
+  assert.ok(m[1].content.length < 14500);
   const r = buildRelationsRequest({ present: cast.filter(p => p.present), lines: ['Шэдоухарт>Лилит;trust=20'], reply: 'ответ', userText: '', dateLabel: 'д' });
   assert.match(r[1].content, /Шэдоухарт, Астарион/);
   assert.doesNotMatch(r[1].content, /Гейл/);

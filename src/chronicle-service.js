@@ -9,6 +9,7 @@ import { pickTasks, buildJournalRequest, buildRelationsRequest, parseJournal, pa
 import { condLeft } from './core/body.js';
 import { relationLines } from './core/relations.js';
 import { storyText } from './core/story.js';
+import { wikiOf } from './core/wiki.js';
 import { FEATURES } from './core/features.js';
 
 const TASK_RU = { journal: 'журнал', relations: 'отношения', scene: 'кто в кадре', items: 'вещи', body: 'приметы и раны', place: 'место', know: 'знания' };
@@ -87,6 +88,13 @@ export function startChronicle(deps) {
   }
 
   /** Готовит запрос задачи: сообщения и разбор ответа модели (parse получает объект задачи). */
+  /** Раса из анкеты человека: по ней модель понимает, кто такой «тифлинг» в ответе. Нет анкеты: пусто. */
+  const raceOf = person => {
+    try {
+      const card = (shared.cards?.get().cards ?? []).find(c => c.person?.id === person.id);
+      return card ? String(wikiOf(card).facts.find(f => f.k === 'Раса')?.v ?? '').slice(0, 60) : '';
+    } catch (error) { report('раса из анкеты', error); return ''; }
+  };
   function prepare(task, info, reply, userText) {
     const dateLabel = `${info.date.name}, ${info.date.year} ${info.date.era}${info.date.storyDay != null ? `, story day ${info.date.storyDay}` : ''}`;
     let messages, parse;
@@ -100,11 +108,11 @@ export function startChronicle(deps) {
       messages = buildPlaceRequest({ nodes: info.placeNodes, current: info.map.current, reply, userText });
       parse = d => parsePlace(d, { nodes: info.placeNodes, current: info.map.current, over: info.map.over });
     } else if (task === 'body') {
-      const people = info.people.filter(p => p.present).map(p => ({ id: p.id, name: p.name, persona: p.persona, aliases: p.aliases ?? [] }));
+      const people = info.people.filter(p => p.present).map(p => ({ id: p.id, name: p.name, persona: p.persona, aliases: p.aliases ?? [], race: raceOf(p) }));
       const bodies = {};
       for (const p of people) { const b = info.bodies[p.id]; bodies[p.id] = { wounds: (b?.wounds ?? []).map(w => w.t), conds: (b?.conds ?? []).map(c => ({ id: c.id, t: c.t, left: condLeft(info.state.calendar, c, info.today) })), mood: b?.mood ?? null, arousal: b?.arousal ?? 0 }; }
       messages = buildTracesRequest({ people, bodies, reply, userText, dateLabel, items: info.inventory });
-      parse = d => parseTraces(d, { people, bodies, items: info.inventory });
+      parse = d => parseTraces(d, { people, bodies, items: info.inventory, onDrop: (item, why) => { console.warn('[Кадр]', `разбор тела, отброшено (${why}): ${JSON.stringify(item)}`); } });
     } else if (task === 'items') {
       const people = info.people.map(p => ({ id: p.id, name: p.name, persona: p.persona, present: p.present, aliases: p.aliases ?? [] }));
       messages = buildItemsRequest({ people, items: info.inventory, reply, userText });
@@ -393,7 +401,7 @@ export function startChronicle(deps) {
   };
   on('MESSAGE_SWIPED', index => guardedRollback('свайп', index));
   on('MESSAGE_EDITED', index => guardedRollback('правка', index));
-  on('MESSAGE_DELETED', length => { const from = Number(length) || (ctx().chat?.length ?? 0); trace(from, { rollback: `удаление сообщений с № ${from}` }); rollback(() => scene().revertFrom(from)); });
+  on('MESSAGE_DELETED', length => { const from = Number(length) || (ctx().chat?.length ?? 0); rollback(() => scene().revertFrom(from)); });
   on('CHAT_CHANGED', () => {
     if (currentKey() === chatKey) return;
     chatKey = currentKey(); proposals = []; note = ''; error = ''; queued = null;
@@ -405,7 +413,13 @@ export function startChronicle(deps) {
   });
   chatKey = currentKey();
 
-  const api = { get, history, run, apply, dismiss, applyAll, clear, setAux, setChronicle, test, models, copyFromKulisy, lastReplyIndex, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
+  /** Сообщения переехали: номера в предложениях переносятся, предложения удалённых ответов убираются. */
+  const remap = at => {
+    proposals = proposals.flatMap(p => { const to = at(p.at); return to === null ? [] : [{ ...p, at: to }]; });
+    queued = null;
+    notify();
+  };
+  const api = { remap, get, history, run, apply, dismiss, applyAll, clear, setAux, setChronicle, test, models, copyFromKulisy, lastReplyIndex, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
   shared.chronicle = api;
   return () => {
     for (const fn of undo.reverse()) { try { fn(); } catch (e) { report('откат Архивариуса', e); } }

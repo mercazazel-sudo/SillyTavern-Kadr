@@ -25,6 +25,8 @@ import { storyText } from './core/story.js';
 import { buildCastLines, emptyBody, clampTier, suggestTier, ZONE_IDS, MOOD_IDS, cleanMood, cleanArousal } from './core/body.js';
 import { isGear, wear as gearWear, unwear as gearUnwear, findGear, gearLine, outfitSet, outfitSaveWorn, wearOutfit as gearWearOutfit } from './core/gear.js';
 import { CALENDARS } from './core/calendars.js';
+import { markOf, alignMarks, mover, remapState } from './core/marks.js';
+import { rewindSnapshots } from './core/digest.js';
 
 const PROMPT_KEY = 'sceneJournal-scene';
 const LETTER_KEY = 'sceneJournal-letter';
@@ -1527,6 +1529,49 @@ export function startScene(deps) {
     undo.push(() => c.eventSource.removeListener(type, fn));
   };
 
+  // ---------- записи держатся за свои сообщения ----------
+  const MARKS_KEY = 'sceneJournalMarks';
+  /**
+   * Сверяет отпечатки сообщений с прежними и переносит номера во всём, что их помнит. Отменяет сделанное из-за сообщения
+   * только по событию удаления: если сообщений стало меньше при открытии чата (ветка, чужая правка файла), ничего не снимается.
+   */
+  const syncMarks = (deleting = false) => {
+    try {
+      const c = ctx();
+      if (!settings.enabled || !chatOpen(c) || !Array.isArray(c.chat)) return;
+      const meta = c.chatMetadata;
+      const next = c.chat.map(markOf), old = meta[MARKS_KEY];
+      meta[MARKS_KEY] = next;
+      if (typeof c.saveMetadataDebounced === 'function') c.saveMetadataDebounced(); else c.saveMetadata?.();
+      if (!Array.isArray(old) || !old.length) return;
+      const moves = alignMarks(old, next);
+      if (moves.every((to, i) => to === i)) return;
+      const gone = new Set(moves.flatMap((to, i) => (to === null ? [i] : [])));
+      // пропало больше, чем укоротился чат: сверке верить нельзя, остаётся прежнее поведение по номерам
+      if (gone.size && (!deleting || gone.size > old.length - next.length)) return;
+      const move = mover(moves, next.length);
+      if (gone.size) revertWhere(e => gone.has(e.at));
+      if (meta[STATE_KEY]) persist(remapState(readState(), move));
+      if (Array.isArray(meta.sceneJournalRuns)) meta.sceneJournalRuns = meta.sceneJournalRuns.flatMap(row => { const to = move.at(row.index); return to === null ? [] : [{ ...row, index: to }]; });
+      const digest = meta.sceneJournalDigest;
+      if (digest) {
+        const back = gone.size ? rewindSnapshots(digest, Math.min(...gone)) : null;      // удалённое входило в сводку: назад к прежней
+        if (back) Object.assign(digest, back);
+        const upto = v => (v >= 0 ? move.count(v + 1) - 1 : v);
+        digest.upto = upto(digest.upto);
+        digest.snaps = (digest.snaps ?? []).map(snap => ({ ...snap, upto: upto(snap.upto) }));
+        if (Array.isArray(digest.hidden)) digest.hidden = digest.hidden.map(move.at).filter(i => i !== null);
+        deps.shared.digest?.reapply?.();
+      }
+      deps.shared.chronicle?.remap?.(move.at);
+      refreshPrompt();
+      notify();
+    } catch (error) { report('перенос записей после удаления', error); }
+  };
+  for (const name of ['CHAT_CHANGED', 'MESSAGE_SENT', 'MESSAGE_RECEIVED', 'MESSAGE_SWIPED', 'MESSAGE_EDITED']) on(name, () => syncMarks());
+  on('MESSAGE_DELETED', () => syncMarks(true));
+  syncMarks();
+
   on('CHAT_CHANGED', () => { try { syncPersona(); } catch (error) { report('привязка персоны', error); } refreshPrompt(); notify(); });
   on('MESSAGE_SENT', () => { try { syncPersona(); } catch (error) { report('привязка персоны', error); } });
   /**
@@ -1580,7 +1625,9 @@ export function startScene(deps) {
       if (!message || message.is_user || message.is_system) return;   // шаг и погода только по ответу рассказчика
       const state = readState();
       let changed = false;
-      if (settings.autoStep && !hasStep(state, index)) {              // свайп того же сообщения шаг не удваивает
+      // правка давнего ответа: время уже идёт дальше, а проверку куба и режим по старому тексту трогать нельзя
+      const old = edited && ctx().chat.slice(index + 1).some(m => !m.is_user && !m.is_system);
+      if (!edited && settings.autoStep && !hasStep(state, index)) {   // шаг даёт только новый ответ; свайп его не удваивает
         addEvent(state, { type: 'step', at: index, minutes: Math.max(0, Math.round(settings.stepMinutes)) });
         changed = true;
       }
@@ -1591,8 +1638,6 @@ export function startScene(deps) {
       const prev = state.fate.check, mark = textMark(message.mes);
       // та же проверка того же ответа: текст не менялся (сторонние расширения шлют «свайп» и «правку» сами) или это правка слов
       const same = Boolean(chk && prev && prev.at === index && ['label', 'dc', 'mode', 'kind'].every(k => prev[k] === chk[k]) && (edited || prev.mark === mark));
-      // правка давнего ответа проверку не трогает: иначе по нему можно бросить куб ещё раз
-      const old = edited && ctx().chat.slice(index + 1).some(m => !m.is_user && !m.is_system);
       let dropRoll = false;
       if (!same && !old) {
         dropRoll = Boolean(prev?.roll && prev.at === index);
@@ -1601,7 +1646,7 @@ export function startScene(deps) {
         if (dropRoll && state.fate.event?.kind === 'roll' && !state.fate.event.sent) { state.fate.event = null; changed = true; }
       }
       // режим включается сам: Бой по напряжению, Лагерь, Остановка, Путь по месту и словам рассказа; ручной режим не трогается
-      if (settings.fate?.autoMode !== false) {
+      if (!old && settings.fate?.autoMode !== false) {
         const level = settings.tension ? resolveTension(state, index + 1, { decayEvery: settings.tensionDecay }).level : 0;
         const r = (state.fate.set === 'daily' ? detectDailyMode : detectAutoMode)({ text: storyText(message.mes), place: state.place, level, combat: detectCombat(storyText(message.mes)), mode: state.fate.mode, auto: state.fate.auto, back: state.fate.back });
         if (r) { state.fate.mode = r.mode; state.fate.auto = r.auto; state.fate.back = r.back ?? null; changed = true; }
@@ -1613,8 +1658,8 @@ export function startScene(deps) {
       notify();
     } catch (error) { report('ответ рассказчика (шаг времени, погода)', error); }
   };
-  on('MESSAGE_RECEIVED', onReply);
-  on('MESSAGE_SWIPED', onReply);
+  on('MESSAGE_RECEIVED', index => onReply(index));          // второй аргумент Таверны это тип генерации, не «правка»
+  on('MESSAGE_SWIPED', index => onReply(index));          // второй аргумент Таверны это тип генерации, не «правка»
   on('MESSAGE_EDITED', index => onReply(index, true));
   // секретное письмо исчезает, когда пришёл ответ, который оно направляло (в том числе пересозданный ответ).
   // Переключение между готовыми свайпами (MESSAGE_SWIPED) письмо не трогает: нового ответа там нет.

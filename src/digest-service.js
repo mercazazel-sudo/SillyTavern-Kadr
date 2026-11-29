@@ -205,7 +205,9 @@ export function startDigest(deps) {
   chatKey = ctx().chatId ? `${ctx().chatId}` : '';
   applyPrompt();
 
-  const api = { get, run, setUpto, condense, undoCondense, reset, setText, setOption, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
+  /** Сводку подвинули снаружи (удалили сообщения): обновить блок, скрытие и окна. */
+  const reapply = () => { applyPrompt(); syncHidden(); notify(); kick(3000); };
+  const api = { reapply, get, run, setUpto, condense, undoCondense, reset, setText, setOption, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
   shared.digest = api;
   return () => {
     clearTimeout(timer);
