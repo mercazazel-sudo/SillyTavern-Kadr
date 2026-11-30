@@ -5,6 +5,7 @@
  */
 import { esc } from './dom.js';
 import { createShell } from './shell.js';
+import { selfLogHtml } from './self-log.js';
 import { SCALES, DARK_SCALES, MAIN_SCALES, UI_SCALES, nameOf } from '../core/relations.js';
 
 export function startRelationsWindow(deps) {
@@ -87,14 +88,6 @@ export function startRelationsWindow(deps) {
       ${kulisy}${importNote ? `<div class="sj-sub" style="margin-top:6px">${esc(importNote)}</div>` : ''}`;
   }
 
-  function logHtml(info) {
-    const entries = [...info.relations.log].reverse().slice(0, 14);
-    if (!entries.length) return '';
-    const rows = entries.map(e => `<li><span class="t"><small>ответ ${e.at + 1}</small> ${esc(e.label || (e.kind === 'rel' ? 'сдвиг шкалы' : 'состав кадра'))}</span><button class="sj-st" data-undo="${esc(e.id)}" title="Вернуть как было">отменить</button></li>`).join('');
-    // блок .sj-tell оболочка окна превращает в раскрывающийся: закрыт по умолчанию, раскрывается стрелочкой
-    return `<div class="sj-tell"><div class="sj-lbl">Что изменилось само · ${entries.length}</div><div class="sj-sub" style="margin-bottom:4px">Архивариус применил это по тексту ответов. Если свайпнуть, исправить или удалить ответ, его изменения снимутся сами.</div><ul class="sj-rl">${rows}</ul></div>`;
-  }
-
   function headcanonsHtml(info, person) {
     const mine = info.relations.headcanons.filter(h => h.pair.split('|').includes(person.id));
     const items = mine.map(h => {
@@ -128,7 +121,7 @@ export function startRelationsWindow(deps) {
     return `<div class="sj-qh"><h2>${esc(person.name)}</h2><div class="acts">${person.persona ? '<span class="sj-sub">Что чувствуют к вам</span>' : `<button class="sj-tab" data-dir="out" aria-pressed="${dir === 'out'}">Что чувствует</button><button class="sj-tab" data-dir="in" aria-pressed="${dir === 'in'}">Что чувствуют к нему</button>`}</div></div>${note}
       <div style="margin-top:10px">${lines.map(l => lineHtml(info, l)).join('') || '<div class="sj-none">Линий нет.</div>'}</div>
       ${options ? `<div class="sj-add"><select id="sj-newline" aria-label="Новая линия">${options}</select><button class="sj-btn sj-pri" data-act="addline">${dir === 'out' ? 'Добавить: что чувствует' : 'Добавить: что к нему чувствует'}</button></div>` : ''}
-      ${headcanonsHtml(info, person)}${trianglesHtml(info)}${logHtml(info)}
+      ${headcanonsHtml(info, person)}${trianglesHtml(info)}${selfLogHtml(info.relations.log)}
       <div class="sj-tell"><div class="sj-lbl">${settings.enabled && settings.sendRelations ? 'Уйдёт рассказчику' : 'Не отправляется (выключено в настройках)'}</div>${info.relationLines.length ? `<pre>${esc(info.relationLines.join('\n'))}</pre>` : '<div class="sj-sub">Сейчас ничего: нужны линии между теми, кто в кадре.</div>'}</div>`;
   }
 
@@ -176,12 +169,23 @@ export function startRelationsWindow(deps) {
       <div class="sj-rmob"><div class="sj-faces">${faces}${moreBtn}</div>${seg}
       <div>${lines.map(l => lineMobile(info, l)).join('') || '<div class="sj-none">Линий нет.</div>'}</div>
       ${options ? `<div class="sj-add"><select id="sj-newline" aria-label="Новая линия">${options}</select><button class="sj-btn sj-pri" data-act="addline">${dir === 'out' ? 'Добавить линию' : 'Добавить, что к нему'}</button></div>` : ''}
-      ${person ? `<details class="sj-mdet"${detOpen ? ' open' : ''}><summary>Хедканоны · треугольники · что изменилось само</summary>${headcanonsHtml(info, person)}${trianglesHtml(info)}${logHtml(info)}
+      ${person ? `<details class="sj-mdet"${detOpen ? ' open' : ''}><summary>Хедканоны · треугольники · что изменилось само</summary>${headcanonsHtml(info, person)}${trianglesHtml(info)}${selfLogHtml(info.relations.log)}
         <div class="sj-lbl" style="margin-top:12px">Человек вне кадра</div><div class="sj-add"><input id="sj-newperson" placeholder="Имя" aria-label="Новый человек"><button class="sj-btn" data-act="addperson">+</button></div>${kulisy}${importNote ? `<div class="sj-sub" style="margin-top:6px">${esc(importNote)}</div>` : ''}</details>
       <div class="sj-tell"><div class="sj-lbl">${settings.enabled && settings.sendRelations ? 'Уйдёт рассказчику' : 'Не отправляется (выключено в настройках)'}</div>${info.relationLines.length ? `<pre>${esc(info.relationLines.join('\n'))}</pre>` : '<div class="sj-sub">Сейчас ничего: нужны линии между теми, кто в кадре.</div>'}</div>` : ''}</div>`;
   }
 
+  let shown = '';
+  /** Перерисовка не сбивает прокрутку страницы и списка изменений, пока открыт тот же человек. */
   function render() {
+    const same = shown === selected;
+    const kept = ['.sj-jpage', '.sj-log'].map(sel => [sel, same ? win.querySelector(sel)?.scrollTop ?? 0 : 0]);
+    draw();
+    shown = selected;
+    // после того как оболочка переложит блоки в раскрывающиеся (она делает это следом за отрисовкой)
+    queueMicrotask(() => { for (const [sel, top] of kept) { const el = top && win.querySelector(sel); if (el) el.scrollTop = top; } });
+  }
+
+  function draw() {
     const info = scene()?.get();
     if (!info?.hasChat) { shell.close(); return; }
     shell.theme(info.state.calendar);

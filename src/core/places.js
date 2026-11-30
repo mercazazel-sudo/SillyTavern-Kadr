@@ -234,6 +234,31 @@ export function mergePlaceFile(lib, file) {
 }
 
 
+// ---------- удаление ----------
+/**
+ * Что уйдёт при удалении места или группы: gone — оно само и всё вложенное того же вида; lifted — места этого чата,
+ * лежащие внутри удаляемого общего: они не удаляются, а поднимаются на уровень выше.
+ */
+export function removalPlan(nodes, id) {
+  const root = nodeById(nodes, id);
+  if (!root) return { gone: new Set(), lifted: [] };
+  const below = descendantsOf(nodes, id);
+  const gone = new Set([id, ...below.filter(n => !!n.local === !!root.local).map(n => n.id)]);
+  const lifted = root.local ? [] : below.filter(n => n.local && gone.has(n.parentId)).map(n => n.id);
+  return { gone, lifted };
+}
+
+/** Вопрос перед удалением: имя, сколько уйдёт вместе с ним и чем это обернётся. */
+export function removalWarning(nodes, id) {
+  const root = nodeById(nodes, id);
+  if (!root) return 'Удалить это?';
+  const { gone, lifted } = removalPlan(nodes, id);
+  const parts = [`Удалить «${root.name}»${gone.size > 1 ? ` вместе с вложенными (${gone.size - 1})` : ''}?`];
+  if (!root.local) parts.push('Это общая библиотека: из других чатов тоже пропадёт.');
+  if (lifted.length) parts.push(`Мест этого чата внутри (${lifted.length}): они не удалятся, а поднимутся на уровень выше.`);
+  return parts.join('\n\n');
+}
+
 // ---------- две карточки одного места ----------
 /**
  * Вливает место dropId в keepId: вложенные места, приметы, перемены, псевдонимы, картинка, описание, отметки и привязки записей.

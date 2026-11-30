@@ -67,6 +67,18 @@
 .sj-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .sj-form label { display: grid; gap: 2px; font-size: 11px; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
 .sj-form .sj-btn { grid-column: 1 / -1; justify-self: start; }
+.sj-dp { margin-top: 8px; max-width: 340px; }
+.sj-dp-head { display: flex; gap: 4px; align-items: center; margin-bottom: 6px; }
+.sj-dp-head select { min-width: 0; flex: 1 1 auto; }
+.sj-dp-head #sj-dp-year { flex: 0 0 auto; }
+.sj-dp-grid { display: grid; gap: 2px; text-align: center; }
+.sj-dp-dow { font-size: 11px; color: var(--muted); padding: 2px 0; }
+.sj-dp .sj-dp-day { min-width: 0; width: auto; margin: 0; padding: 5px 0; font: inherit; font-size: 13px; line-height: 1.2; color: inherit; background: transparent; border: 1px solid transparent; border-radius: var(--rad); cursor: pointer; }
+.sj-dp .sj-dp-day:hover { border-color: var(--line); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.sj-dp .sj-dp-day.today { border-color: var(--accent); }
+.sj-dp .sj-dp-day.on { background: var(--accent); color: var(--panel); font-weight: 700; }
+.sj-dp-foot { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; max-width: 340px; }
+.sj-dp-foot .sj-sub { flex: 1 1 100%; }
 .sj-row { display: grid; gap: 3px; font-size: 11px; color: var(--muted); letter-spacing: .08em; text-transform: uppercase; margin-bottom: 10px; }
 .sj-check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; margin-bottom: 7px; flex-wrap: wrap; }
 .sj-check input[type="number"] { width: 64px; }
@@ -413,6 +425,7 @@
 .sj-sc input[type="range"] { width: 100%; accent-color: var(--accent); }
 .sj-sc output { text-align: right; font-variant-numeric: tabular-nums; }
 .sj-rl { list-style: none; margin: 0 0 6px; padding: 0; }
+.sj-rl.sj-log { max-height: 340px; overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 .sj-rl li { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; border-bottom: 1px dotted var(--line); font-size: 13px; }
 .sj-rl li .t { flex: 1; } .sj-rl li.off .t { text-decoration: line-through; color: var(--muted); }
 .sj-tri { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; border-bottom: 1px dotted var(--line); } .sj-tri span { flex: 1; } .sj-tri.off { opacity: .55; }

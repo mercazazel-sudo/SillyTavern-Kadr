@@ -151,6 +151,7 @@ function normSection(s, seen) {
   const out = { id, kind, title: title || KINDS[kind], text, keys: allKeys(s?.keys), ctx: ctxKeys(s?.ctx) };
   if (WHEN_IDS.includes(s?.when)) out.when = s.when;
   if (s?.off === true) out.off = true;                      // запись выключена: не уходит рассказчику, как отключённая запись лорбука
+  if (s?.own === true) out.own = true;                      // влит при объединении анкет не из своей книги: лорбук его не трогает
   return out;
 }
 const sameTitle = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
@@ -173,7 +174,7 @@ export function mergeBookCards(lib, found, newId) {
       const mine = have.sections.find(x => sameTitle(x.title, s.title));
       if (!mine) { if (have.sections.length < LIMITS.sections) have.sections.push({ id: `s${Date.now().toString(36)}${have.sections.length}`, ...s }); continue; }
       const empty = !String(mine.text ?? '').trim();
-      if (byHand && !empty) { if (String(mine.text).trim() !== String(s.text).trim()) kept.add(have); continue; }
+      if ((byHand || mine.own) && !empty) { if (String(mine.text).trim() !== String(s.text).trim()) kept.add(have); continue; }
       if (!byHand && have.source?.book && have.source.book !== c.source.book) continue;
       mine.text = s.text;
       mine.keys = [...new Set([...(mine.keys ?? []), ...(s.keys ?? [])])].slice(0, 16);
@@ -203,12 +204,13 @@ export function mergeCardsInto(lib, keepId, dropId) {
   const words = n => String(n).trim().split(/\s+/).length;
   const [fullName, shortName] = words(drop.name) > words(keep.name) ? [drop.name, keep.name] : [keep.name, drop.name];
   const moved = new Map();                                     // id раздела дубля -> id в основной
+  const foreign = !drop.source || drop.source.book !== keep.source?.book;   // чужое для книги основной анкеты помечается своим
   for (const s of drop.sections ?? []) {
     const twin = twinOf(s);
     if (same(twin, s)) { moved.set(s.id, twin.id); continue; }
     let sid = s.id, n = 1;
     while (keep.sections.some(x => x.id === sid)) sid = `${s.id}m${n++}`;
-    keep.sections.push({ ...s, id: sid, title: twin ? `${s.title} (из «${drop.name}»)` : s.title });
+    keep.sections.push({ ...s, ...(foreign ? { own: true } : {}), id: sid, title: twin ? `${s.title} (из «${drop.name}»)` : s.title });
     moved.set(s.id, sid);
   }
   if (drop.ru) {

@@ -7,7 +7,7 @@
  */
 import { esc } from './dom.js';
 import { createShell } from './shell.js';
-import { childrenOf, chainOf, canMove, pathOf, descendantsOf, LORE_WHEN, LORE_WHEN_RU, loreKey } from '../core/places.js';
+import { childrenOf, chainOf, canMove, pathOf, descendantsOf, LORE_WHEN, LORE_WHEN_RU, loreKey, removalWarning } from '../core/places.js';
 
 const ICON_FOLDER = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 12a3 3 0 0 1 3-3h10l4 5h18a3 3 0 0 1 3 3v21a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z"/></svg>';
 const ICON_PLACE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 4c-8 0-14 6-14 14 0 10 14 26 14 26s14-16 14-26c0-8-6-14-14-14z"/><circle cx="24" cy="18" r="5" class="hole"/></svg>';
@@ -434,8 +434,7 @@ export function startMapWindow(deps) {
     if (dt) {
       event.stopPropagation();
       const nodes0 = scene().get().placeNodes, id0 = dt.dataset.deltile, n0 = nodes0.find(x => x.id === id0);
-      const inside = nodes0.filter(x => x.parentId === id0).length;
-      if (n0 && window.confirm(`Удалить «${n0.name}»${inside ? ` вместе с вложенными (${inside})` : ''}?`)) { scene().removePlace(id0); if (selected === id0) selected = ''; if (path === id0) path = ''; render(); }
+      if (n0 && window.confirm(removalWarning(nodes0, id0))) { scene().removePlace(id0); if (selected === id0) selected = ''; if (path === id0) path = ''; render(); }
       return;
     }
     const vw = t.closest('[data-view]'); if (vw) { view = ['tiles', 'list'].includes(vw.dataset.view) ? vw.dataset.view : 'wiki'; settings.mapView = view; try { deps.save?.(); } catch { /* сохранится позже */ } return render(); }
@@ -481,8 +480,9 @@ export function startMapWindow(deps) {
     }
     if (act === 'heretoggle') { scene().setCurrentPlace(scene().get().map.current === selected ? '' : selected); return; }
     if (act === 'delplace') {
-      if (!window.confirm('Удалить это?')) return;
-      const id = curId(); const up = nodes.find(n => n.id === id)?.parentId ?? '';
+      const id = curId();
+      if (!window.confirm(removalWarning(nodes, id))) return;
+      const up = nodes.find(n => n.id === id)?.parentId ?? '';
       scene().removePlace(id); selected = ''; path = nodes.some(n => n.id === up && n.kind === 'folder') ? up : ''; return render();
     }
     if (act === 'addtrait') { const box = win.querySelector('[data-newtrait]'); if (!scene().placeText(selected, 'traits', box.value, win.querySelector('[data-traitscope]').value)) box.classList.add('sj-bad'); return; }

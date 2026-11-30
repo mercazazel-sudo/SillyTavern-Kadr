@@ -20,7 +20,7 @@ import { inventoryLines as buildInventoryLines, normalizeInventory, applyItemOp,
 import { mergePeople } from './core/merge-people.js';
 import { purgePerson } from './core/purge-person.js';
 import { findAcrossScripts } from './core/names.js';
-import { normalizeLibrary as normalizePlaceLib, allNodes, cardOf, placeLines as buildPlaceLines, pathOf, canMove, libraryFromKulisy, nestingFromKulisy, mergePlaceFile, mapFromKulisy, normalizeMap, findNode, descendantsOf, normalizeLinks, chatLinks, mergePlaceLinks, mergePlaces, placeLoreLines, loreKey, LORE_WHEN } from './core/places.js';
+import { normalizeLibrary as normalizePlaceLib, allNodes, cardOf, placeLines as buildPlaceLines, pathOf, canMove, libraryFromKulisy, nestingFromKulisy, mergePlaceFile, mapFromKulisy, normalizeMap, findNode, descendantsOf, normalizeLinks, chatLinks, mergePlaceLinks, mergePlaces, removalPlan, placeLoreLines, loreKey, LORE_WHEN } from './core/places.js';
 import { storyText } from './core/story.js';
 import { buildCastLines, emptyBody, clampTier, suggestTier, ZONE_IDS, MOOD_IDS, cleanMood, cleanArousal } from './core/body.js';
 import { isGear, wear as gearWear, unwear as gearUnwear, findGear, gearLine, outfitSet, outfitSaveWorn, wearOutfit as gearWearOutfit } from './core/gear.js';
@@ -1030,20 +1030,27 @@ export function startScene(deps) {
   };
   const removePlace = id => {
     const lib = placeLib();
+    const nodes = get().placeNodes;
+    const { gone, lifted } = removalPlan(nodes, id);
+    const up = nodes.find(n => n.id === id)?.parentId ?? '';
     if (lib.nodes.some(n => n.id === id)) {
-      const gone = new Set([id]);
-      for (let i = 0; i < 6; i++) for (const n of lib.nodes) if (gone.has(n.parentId)) gone.add(n.id);   // потомки уходят вместе
       lib.nodes = lib.nodes.filter(n => !gone.has(n.id));
       putPlaceLib(normalizePlaceLib(lib));
       dropGlobalLinks(gone);
-      if (get().hasChat) mutate(state => { if (gone.has(state.map.current)) state.map.current = ''; for (const g of gone) delete state.map.over[g]; state.map.links = state.map.links.filter(l => !gone.has(l.placeId)); });
+      if (get().hasChat) mutate(state => {
+        if (gone.has(state.map.current)) state.map.current = '';
+        for (const g of gone) delete state.map.over[g];
+        state.map.links = state.map.links.filter(l => !gone.has(l.placeId));
+        for (const n of state.map.nodes) if (lifted.includes(n.id)) n.parentId = up;
+      });
       else notify();
       deps.shared.placeLore?.refresh?.();
       return true;
     }
     const done = mutate(state => {
-      const gone = new Set(state.map.nodes.filter(n => n.id === id || n.parentId === id).map(n => n.id));
-      state.map.nodes = state.map.nodes.filter(n => !gone.has(n.id)); if (state.map.current === id) state.map.current = ''; delete state.map.over[id];
+      state.map.nodes = state.map.nodes.filter(n => !gone.has(n.id));
+      if (gone.has(state.map.current)) state.map.current = '';
+      for (const g of gone) delete state.map.over[g];
       state.map.links = state.map.links.filter(l => !gone.has(l.placeId));
     });
     deps.shared.placeLore?.refresh?.();

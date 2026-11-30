@@ -338,7 +338,7 @@ export function startCards(deps) {
     return found.map(c => ({ name: c.name, sections: c.sections.length, chars: c.sections.reduce((n, s) => n + s.text.length, 0), exists: lib.cards.some(x => sameCharacter(x.name, c.name)), single: c.sections.length === 1 && c.sections[0].title === 'Описание' }));
   }
   const mergeFound = (lib, found) => mergeBookCards(lib, found, newId);
-  const keptNote = result => (result.kept ? ` Ваш текст в ручных анкетах (${result.kept}) не тронут, добавлены только недостающие разделы.` : '');
+  const keptNote = result => (result.kept ? ` Ваш и объединённый текст не тронут (анкет: ${result.kept}).` : '');
   /**
    * Переносит карточки из лорбука в библиотеку. names: какие брать (пусто = все). Свои правила, псевдонимы и фото остаются,
    * новые разделы добавляются; что делается с текстом одноимённых разделов, описано у mergeBookCards.
@@ -450,7 +450,7 @@ export function startCards(deps) {
       Object.assign(have.source, wholeMemory(plan));
       have.source.uids = [...card.source.uids];
       const before = have.sections.length;
-      have.sections = have.sections.filter(s => !dropTitles.some(t => sameName(t, s.title)) || card.sections.some(x => sameName(x.title, s.title)));
+      have.sections = have.sections.filter(s => s.own || !dropTitles.some(t => sameName(t, s.title)) || card.sections.some(x => sameName(x.title, s.title)));
       dropped = before - have.sections.length;
     });
     let side = { cards: { created: 0, updated: 0 }, places: 0 };

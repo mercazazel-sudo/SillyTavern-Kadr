@@ -11,6 +11,8 @@ import { formatTime, partOfDay, parseDuration } from '../core/clock.js';
 import { KINDS, CLIMATES, describeWeather } from '../core/weather.js';
 import { LEVELS } from '../core/tension.js';
 import { blockStats } from '../core/scene-text.js';
+import { locate } from '../core/calendars.js';
+import { pickerHtml, viewOf, stepView, sameView } from './date-picker.js';
 
 export function startSceneWindow(deps) {
   const { shared, settings } = deps;
@@ -30,41 +32,28 @@ export function startSceneWindow(deps) {
 
   let isOpen = false;
   let dirty = false;
-  let draft = null;           // черновик формы «поставить дату»: { year, period, day, time }
+  let draft = null;           // «поставить дату»: { calendar, selected: {year, doy}, view: {year, index}, time, touched }
+  let setOpen = false;        // раздел с мини-календарём раскрыт
   let wxOpen = false;         // форма погоды раскрыта
   let returnFocus = null;
 
   const scene = () => shared.scene;
-  const periodsOf = (calendar, year) => calendar.periods(year);
-  const doyOf = (calendar, year, periodIndex, day) => {
-    const periods = periodsOf(calendar, year);
-    const p = periods[Math.min(Math.max(periodIndex, 0), periods.length - 1)];
-    const before = periods.slice(0, periods.indexOf(p)).reduce((sum, x) => sum + x.days, 0);
-    return before + Math.min(Math.max(day, 1), p.days);
-  };
-
+  /** Пока человек ничего не выбрал, календарь идёт за временем чата (иначе «Поставить» вернуло бы старую дату). */
   function formHtml(info) {
     const calendar = info.calendar;
-    if (!draft) draft = { year: info.time.year, period: -1, day: 1, time: formatTime(info.time.minutes) };
-    const periods = periodsOf(calendar, draft.year);
-    if (draft.period < 0 || draft.period >= periods.length) {
-      const now = periodsOf(calendar, info.time.year);
-      let i = 0, left = info.time.doy;
-      for (; i < now.length && left > now[i].days; i++) left -= now[i].days;
-      draft.period = Math.min(i, periods.length - 1);
-      draft.day = left;
-    }
-    const current = periods[draft.period];
-    draft.day = Math.min(Math.max(Number(draft.day) || 1, 1), current.days);
-    return `<details class="sj-set"><summary>Поставить дату и время точно</summary>
-      <div class="sj-form">
-        <label>Год<input type="number" id="sj-f-year" value="${draft.year}" step="1"></label>
-        <label>Месяц или праздник<select id="sj-f-period">${periods.map((p, i) => `<option value="${i}"${i === draft.period ? ' selected' : ''}>${esc(p.ru)}${p.type === 'festival' ? ' (праздник)' : ''}</option>`).join('')}</select></label>
-        <label>День<input type="number" id="sj-f-day" min="1" max="${current.days}" value="${draft.day}" ${current.days === 1 ? 'disabled' : ''}></label>
-        <label>Время<input type="time" id="sj-f-time" value="${esc(draft.time)}"></label>
-        <button class="sj-btn sj-pri" data-act="set">Поставить</button>
-      </div></details>`;
+    const now = { year: info.time.year, doy: info.time.doy };
+    if (!draft?.touched || draft.calendar !== info.state.calendar) draft = { calendar: info.state.calendar, selected: now, view: viewOf(calendar, now), time: formatTime(info.time.minutes), touched: false };
+    const picked = locate(calendar, draft.selected.year, draft.selected.doy);
+    const name = picked.period.type === 'festival' ? picked.period.ru : `${picked.period.ru}, ${picked.day}`;
+    return `<details class="sj-set"${setOpen ? ' open' : ''}><summary>Поставить дату и время точно</summary>
+      ${pickerHtml(calendar, { view: draft.view, selected: draft.selected, today: now })}
+      <div class="sj-dp-foot"><span class="sj-sub">Выбрано: <b>${esc(name)}</b>, ${draft.selected.year}</span>
+        <input type="time" id="sj-f-time" value="${esc(draft.time)}" aria-label="Время"><button class="sj-btn sj-pri" data-act="set">Поставить</button></div>
+    </details>`;
   }
+
+  /** Щелчок или выбор в календаре: перерисовать и вернуть фокус туда же. */
+  const redrawPicker = focus => { render(); win.querySelector(focus)?.focus?.({ preventScroll: true }); };
 
   // ---------- плашки: «Время», «Место и погода», «Кто в кадре» ----------
   function tensionBlock(info) {
@@ -159,6 +148,7 @@ export function startSceneWindow(deps) {
     if (!info?.hasChat) return;
     returnFocus = document.activeElement;
     draft = null;
+    setOpen = false;
     wxOpen = false;
     isOpen = true;
     mount();
@@ -179,6 +169,10 @@ export function startSceneWindow(deps) {
     if (skipBtn) { scene().skip(skipBtn.dataset.skip); return; }
     const tenBtn = event.target.closest('[data-ten]');
     if (tenBtn) { scene().setTension(Number(tenBtn.dataset.ten)); return; }
+    const stepBtn = event.target.closest('[data-dpstep]');
+    if (stepBtn && draft) { const dir = stepBtn.dataset.dpstep; draft.view = stepView(scene().get().calendar, draft.view, Number(dir)); draft.touched = true; return redrawPicker(`[data-dpstep="${dir}"]`); }
+    const dayBtn = event.target.closest('[data-dpday]');
+    if (dayBtn && draft) { draft.selected = { year: draft.view.year, doy: Number(dayBtn.dataset.dpday) }; draft.touched = true; return redrawPicker(`[data-dpday="${dayBtn.dataset.dpday}"]`); }
     const act = event.target.closest('[data-act]')?.dataset.act;
     if (act === 'close') return close();
     if (act === 'dur') {
@@ -202,20 +196,20 @@ export function startSceneWindow(deps) {
     if (act === 'state') { close(); shared.ui?.openState?.(); return; }
     if (act === 'map') { close(); shared.ui?.openMap?.(); return; }
     if (act === 'set') {
-      const info = scene().get();
-      const [h, m] = String(draft?.time ?? '').split(':').map(Number);
-      const doy = doyOf(info.calendar, Number(draft.year), draft.period, Number(draft.day));
-      if (!scene().setTime({ year: Number(draft.year), doy, minutes: (h || 0) * 60 + (m || 0) })) win.querySelector('#sj-f-year')?.classList.add('sj-bad');
+      if (!draft) return;
+      const [h, m] = String(draft.time ?? '').split(':').map(Number);
+      const { year, doy } = draft.selected;
+      draft.touched = false;                      // поставили: дальше календарь снова идёт за временем чата
+      if (!scene().setTime({ year, doy, minutes: (h || 0) * 60 + (m || 0) })) win.querySelector('#sj-f-time')?.classList.add('sj-bad');
     }
   };
   const onChange = event => {
     const el = event.target;
     if (!el?.id) return;
     if (el.id === 'sj-clim') scene().setClimate(el.value);
-    else if (el.id === 'sj-f-year') { draft.year = Number(el.value) || draft.year; draft.period = -1; render(); win.querySelector('.sj-set')?.setAttribute('open', ''); }
-    else if (el.id === 'sj-f-period') { draft.period = Number(el.value); draft.day = 1; render(); win.querySelector('.sj-set')?.setAttribute('open', ''); }
-    else if (el.id === 'sj-f-day') draft.day = Number(el.value) || 1;
-    else if (el.id === 'sj-f-time') draft.time = el.value;
+    else if (el.id === 'sj-dp-year' && draft) { draft.view = sameView(scene().get().calendar, draft.view, Number(el.value)); draft.touched = true; redrawPicker('#sj-dp-year'); }
+    else if (el.id === 'sj-dp-period' && draft) { draft.view = { year: draft.view.year, index: Number(el.value) }; draft.touched = true; redrawPicker('#sj-dp-period'); }
+    else if (el.id === 'sj-f-time' && draft) { draft.time = el.value; draft.touched = true; }
   };
   const onKey = event => {
     if (event.key === 'Escape' && isOpen) { event.stopPropagation(); close(); }
@@ -227,6 +221,8 @@ export function startSceneWindow(deps) {
   overlay.addEventListener('change', onChange);
   overlay.addEventListener('keydown', onKey);
   overlay.addEventListener('focusout', onFocusOut);
+  const onToggle = event => { if (event.target?.matches?.('.sj-set')) setOpen = event.target.open; };
+  overlay.addEventListener('toggle', onToggle, true);   // перерисовка не должна захлопывать календарь
 
   // Таверна присылает события по ходу игры: пока человек печатает в окне, не перерисовываем (сбросило бы ввод)
   const unsubscribe = scene()?.subscribe(info => {
@@ -243,6 +239,7 @@ export function startSceneWindow(deps) {
     overlay.removeEventListener('change', onChange);
     overlay.removeEventListener('keydown', onKey);
     overlay.removeEventListener('focusout', onFocusOut);
+    overlay.removeEventListener('toggle', onToggle, true);
     overlay.remove();
     if (shared.ui) { delete shared.ui.openScene; delete shared.ui.closeScene; }
   };

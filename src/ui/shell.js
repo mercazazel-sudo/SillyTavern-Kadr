@@ -7,6 +7,9 @@ import { themeFor } from './theme.js';
 const OPEN_FOLDS = new Set();     // блоки «Уйдёт рассказчику», которые человек раскрыл
 const CLOSED_FOLDS = new Set();   // блоки, открытые по умолчанию, которые человек закрыл
 
+/** Название блока для памяти «раскрыт или нет»: счётчик в конце («· 40») в него не входит. */
+export const foldTitle = text => text.trim().replace(/\s+/g, ' ').replace(/ · \d+$/, '').slice(0, 60);
+
 export function createShell({ id, label, width = 960, onClose } = {}) {
   const overlay = document.createElement('div');
   overlay.id = id;
@@ -26,7 +29,7 @@ export function createShell({ id, label, width = 960, onClose } = {}) {
     for (const tell of win.querySelectorAll('.sj-tell:not(.sj-fold)')) {
       const label = tell.querySelector(':scope > .sj-lbl');
       if (!label) continue;
-      const title = label.textContent.trim().replace(/\s+/g, ' ').slice(0, 60);
+      const title = foldTitle(label.textContent);
       const n = (seen.get(title) ?? 0) + 1;
       seen.set(title, n);
       const key = `${id}|${title}|${n}`;

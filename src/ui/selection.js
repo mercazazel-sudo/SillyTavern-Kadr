@@ -5,6 +5,10 @@
  * Работает только по тексту сообщений чата (.mes_text), ничего не меняя в самом сообщении.
  */
 import { report } from '../guard.js';
+import { FEATURES } from '../core/features.js';
+
+/** Кнопки плашки; «В тайны» есть только там, где есть сами тайны. */
+export const barHtml = secrets => `<select aria-label="Квест" data-selq></select><button type="button" data-act="journal">В журнал</button>${secrets ? '<button type="button" data-act="secret">В тайны</button>' : ''}<span class="msg" data-msg></span>`;
 
 export function startSelection(deps) {
   const { shared, settings } = deps;
@@ -12,7 +16,7 @@ export function startSelection(deps) {
   const bar = document.createElement('div');
   bar.id = 'sj-selbar';
   bar.hidden = true;
-  bar.innerHTML = '<select aria-label="Квест" data-selq></select><button type="button" data-act="journal">В журнал</button><button type="button" data-act="secret">В тайны</button><span class="msg" data-msg></span>';
+  bar.innerHTML = barHtml(FEATURES.secrets);
   document.body.append(bar);
   const sel = bar.querySelector('[data-selq]');
   const msg = bar.querySelector('[data-msg]');
